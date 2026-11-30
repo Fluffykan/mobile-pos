@@ -103,8 +103,100 @@ public final class PosApplication extends Application {
             }
         };
     }
-    private Tab stashTab(){Tab t=new Tab("Stashed sales");VBox box=new VBox(10);box.setPadding(new Insets(12));ListView<StashRecord> list=new ListView<>();list.setCellFactory(v->new ListCell<>(){@Override protected void updateItem(StashRecord s,boolean empty){super.updateItem(s,empty);setText(empty||s==null?null:s.id().substring(0,8)+" · "+s.createdAt()+" · "+s.itemCount()+" lines · "+money(s.total()));}});Runnable reloadList=()->list.getItems().setAll(repository.listStashes());t.setOnSelectionChanged(e->{if(t.isSelected())reloadList.run();});Button load=new Button("Resume selected");load.setOnAction(e->{StashRecord s=list.getSelectionModel().getSelectedItem();if(s==null)return;try{repository.resumeStash(s.id());service=new SaleService(repository,catalog);refresh();message.setText("Stashed sale resumed");tabPane.getSelectionModel().select(checkoutTab);focusScanner();reloadList.run();}catch(Exception ex){alert("Cannot resume",ex.getMessage());}});Button del=new Button("Delete selected");del.setOnAction(e->{StashRecord s=list.getSelectionModel().getSelectedItem();if(s!=null&&confirm("Delete stash?","Delete this unfinished sale?")){repository.deleteStash(s.id());reloadList.run();}});Button reload=new Button("Refresh");reload.setOnAction(e->reloadList.run());box.getChildren().addAll(new HBox(8,load,del,reload),list);VBox.setVgrow(list,Priority.ALWAYS);t.setContent(box);return t;}
-    private Tab historyTab(){Tab t=new Tab("History");VBox box=new VBox(10);box.setPadding(new Insets(12));ListView<CompletedSale> list=new ListView<>();list.setCellFactory(v->new ListCell<>(){@Override protected void updateItem(CompletedSale s,boolean empty){super.updateItem(s,empty);setText(empty||s==null?null:s.completedAt()+" · "+s.lines().size()+" lines · "+money(s.total())+" · "+s.id().substring(0,8));}});Runnable reloadList=()->list.getItems().setAll(repository.listSales());t.setOnSelectionChanged(e->{if(t.isSelected())reloadList.run();});Button refresh=new Button("Refresh");refresh.setOnAction(e->reloadList.run());Button view=new Button("View details");view.setOnAction(e->{CompletedSale s=list.getSelectionModel().getSelectedItem();if(s!=null)alert("Sale details",ReceiptFormatter.receipt(s));});Button print=new Button("Print receipt");print.setOnAction(e->{CompletedSale s=list.getSelectionModel().getSelectedItem();if(s!=null)printText(ReceiptFormatter.receipt(s));});Button del=new Button("Delete sale");del.setOnAction(e->{CompletedSale s=list.getSelectionModel().getSelectedItem();if(s!=null&&confirm("Delete completed sale?","This removes it from history and statistics. Continue?")){repository.deleteSale(s.id());reloadList.run();}});box.getChildren().addAll(new HBox(8,refresh,view,print,del),list);VBox.setVgrow(list,Priority.ALWAYS);t.setContent(box);return t;}
+    private Tab stashTab(){
+        Tab tab=new Tab("Stashed sales");
+        ListView<StashRecord> list=new ListView<>();
+        List<StashRecord> allStashes=new ArrayList<>();
+        Set<String> checkedStashes=new HashSet<>();
+        TextArea details=detailsArea();
+        TextField search=new TextField();
+        search.setPromptText("Search stash number");
+        Runnable filter=()->{
+            String query=search.getText().trim().toLowerCase(Locale.ROOT);
+            list.getItems().setAll(allStashes.stream()
+                    .filter(sale->sale.id().toLowerCase(Locale.ROOT).contains(query)).toList());
+            details.clear();
+        };
+        search.textProperty().addListener((obs,oldValue,newValue)->filter.run());
+        Runnable reload=()->{checkedStashes.clear();allStashes.clear();allStashes.addAll(repository.listStashes());filter.run();};
+        tab.setOnSelectionChanged(e->{if(tab.isSelected())reload.run();});
+        list.getSelectionModel().selectedItemProperty().addListener((obs,oldSale,sale)->{
+            details.setText(sale==null?"":ReceiptFormatter.stashPreview(sale,repository.getStashLines(sale.id())));
+        });
+        list.setCellFactory(view->new ListCell<>(){
+            private final CheckBox checkbox=new CheckBox();
+            private final Label summary=new Label();
+            private final Button remove=new Button("×");
+            private final HBox row=new HBox(8,checkbox,summary,remove);
+            {HBox.setHgrow(summary,Priority.ALWAYS);summary.setMaxWidth(Double.MAX_VALUE);
+                checkbox.setAccessibleText("Select stash for resume or deletion");
+                checkbox.setOnAction(e->{StashRecord sale=getItem();if(sale!=null){
+                    if(checkbox.isSelected())checkedStashes.add(sale.id());else checkedStashes.remove(sale.id());
+                }});
+                remove.setAccessibleText("Delete stash");
+                remove.setOnAction(e->{StashRecord sale=getItem();if(sale!=null)deleteStashes(List.of(sale.id()),reload);});}
+            @Override protected void updateItem(StashRecord sale,boolean empty){super.updateItem(sale,empty);
+                if(empty||sale==null){setGraphic(null);return;}
+                checkbox.setSelected(checkedStashes.contains(sale.id()));
+                summary.setText("Stash #"+sale.id().substring(0,8).toUpperCase(Locale.ROOT)+" · "+ReceiptFormatter.formatDateTime(sale.createdAt()));
+                setGraphic(row);
+            }
+        });
+        Button resume=new Button("Resume selected");
+        resume.setOnAction(e->{
+            if(checkedStashes.size()!=1){
+                error("Cannot resume",checkedStashes.isEmpty()
+                        ?"Check one stashed sale to resume."
+                        :"Only one stashed sale can be resumed at a time. Uncheck the others.");
+                return;
+            }
+            String id=checkedStashes.iterator().next();
+            try{repository.resumeStash(id);service=new SaleService(repository,catalog);refresh();message.setText("Stashed sale resumed");tabPane.getSelectionModel().select(checkoutTab);focusScanner();reload.run();}
+            catch(Exception ex){alert("Cannot resume",ex.getMessage());}
+        });
+        Button deleteSelected=new Button("Delete selected");
+        deleteSelected.setOnAction(e->{List<String> ids=allStashes.stream().map(StashRecord::id).filter(checkedStashes::contains).toList();deleteStashes(ids,reload);});
+        Button deleteAll=new Button("Delete all");
+        deleteAll.setOnAction(e->{List<String> ids=allStashes.stream().map(StashRecord::id).toList();deleteStashes(ids,reload);});
+        Button refresh=new Button("Refresh");refresh.setOnAction(e->reload.run());
+        VBox left=new VBox(10,new HBox(8,resume,deleteSelected,deleteAll,refresh),list);
+        VBox.setVgrow(list,Priority.ALWAYS);
+        BorderPane page=new BorderPane();
+        HBox searchBar=new HBox(8,new Label("Stash number"),search);
+        searchBar.setAlignment(Pos.CENTER_LEFT);
+        searchBar.setPadding(new Insets(12,12,0,12));
+        HBox.setHgrow(search,Priority.ALWAYS);
+        page.setTop(searchBar);
+        page.setCenter(splitPage(left,details));
+        tab.setContent(page);return tab;
+    }
+    private void deleteStashes(List<String> ids,Runnable reload){
+        if(ids.isEmpty())return;
+        String prompt=ids.size()==1?"Delete this stashed sale?":"Delete "+ids.size()+" stashed sales?";
+        if(!confirm("Delete stashed sales?",prompt))return;
+        try{repository.deleteStashes(ids);reload.run();}catch(Exception ex){alert("Cannot delete stashed sales",ex.getMessage());}
+    }
+    private Tab historyTab(){
+        Tab tab=new Tab("History");
+        ListView<CompletedSale> list=new ListView<>();
+        TextArea details=detailsArea();
+        list.setCellFactory(view->new ListCell<>(){@Override protected void updateItem(CompletedSale sale,boolean empty){super.updateItem(sale,empty);
+            setText(empty||sale==null?null:"Receipt #"+sale.id().substring(0,8).toUpperCase(Locale.ROOT)+" · "+ReceiptFormatter.formatDateTime(sale.completedAt()));}});
+        list.getSelectionModel().selectedItemProperty().addListener((obs,oldSale,sale)->details.setText(sale==null?"":ReceiptFormatter.receipt(sale)));
+        Runnable reload=()->{list.getItems().setAll(repository.listSales());details.clear();};
+        tab.setOnSelectionChanged(e->{if(tab.isSelected())reload.run();});
+        Button refresh=new Button("Refresh");refresh.setOnAction(e->reload.run());
+        Button print=new Button("Print receipt");print.setOnAction(e->{CompletedSale sale=list.getSelectionModel().getSelectedItem();if(sale!=null)printText(ReceiptFormatter.receipt(sale));});
+        Button delete=new Button("Delete sale");delete.setOnAction(e->{CompletedSale sale=list.getSelectionModel().getSelectedItem();
+            if(sale!=null&&confirm("Delete completed sale?","This removes it from history and statistics. Continue?")){
+                try{repository.deleteSale(sale.id());reload.run();}catch(Exception ex){alert("Cannot delete sale",ex.getMessage());}
+            }
+        });
+        VBox left=new VBox(10,new HBox(8,refresh,print,delete),list);VBox.setVgrow(list,Priority.ALWAYS);
+        tab.setContent(splitPage(left,details));return tab;
+    }
+    private TextArea detailsArea(){TextArea area=new TextArea();area.setEditable(false);area.setWrapText(false);area.setStyle("-fx-font-family: 'Consolas'; -fx-font-size: 14px;");area.setPromptText("Select a transaction to view its details");return area;}
+    private SplitPane splitPage(Node left,Node right){SplitPane pane=new SplitPane(left,right);pane.setDividerPositions(0.5);pane.setPadding(new Insets(12));return pane;}
     private Tab statsTab(){Tab t=new Tab("Statistics");VBox box=new VBox(12);box.setPadding(new Insets(16));Label overall=new Label();DatePicker from=new DatePicker(LocalDate.now()),to=new DatePicker(LocalDate.now());Label range=new Label();Button calculate=new Button("Calculate range");calculate.setOnAction(e->{try{RangeStatistics r=statistics.forRange(from.getValue(),to.getValue());range.setText("Transactions: "+r.totals().transactionCount()+" · Subtotal: "+money(r.totals().subtotal())+" · GST: "+money(r.totals().gst())+" · Total: "+money(r.totals().total())+" · Average/day: "+money(r.averagePerDay()));}catch(Exception ex){range.setText(ex.getMessage());}});TextArea rankings=new TextArea();rankings.setEditable(false);Runnable reloadStats=()->updateStats(overall,rankings);t.setOnSelectionChanged(e->{if(t.isSelected())reloadStats.run();});Button summaryPrint=new Button("Print cumulative summary");summaryPrint.setOnAction(e->printText(ReceiptFormatter.summary(statistics.summary())));Button refresh=new Button("Refresh statistics");refresh.setOnAction(e->reloadStats.run());box.getChildren().addAll(refresh,overall,new HBox(8,new Label("From"),from,new Label("To"),to,calculate),range,new Label("Item rankings (quantity / pre-GST revenue)"),rankings,summaryPrint);VBox.setVgrow(rankings,Priority.ALWAYS);t.setContent(box);reloadStats.run();return t;}
     private void updateStats(Label overall,TextArea rankings){StatsSnapshot s=statistics.overall();overall.setText("Completed transactions: "+s.transactionCount()+" · Subtotal: "+money(s.subtotal())+" · GST: "+money(s.gst())+" · Total: "+money(s.total()));StringBuilder b=new StringBuilder("By quantity\n");for(ItemRanking i:statistics.quantityRanking())b.append(i.barcode()).append("  ").append(i.name()).append("  qty ").append(i.quantity()).append("\n");b.append("\nBy revenue before GST\n");for(ItemRanking i:statistics.revenueRanking())b.append(i.barcode()).append("  ").append(i.name()).append("  ").append(money(i.revenue())).append("\n");rankings.setText(b.toString());}
     private void chooseCsv(){FileChooser fc=new FileChooser();fc.setTitle("Select product CSV");fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV files","*.csv"));java.io.File f=fc.showOpenDialog(stage);if(f==null)return;try{CatalogLoadResult result=new CsvCatalogLoader().load(f.toPath());if(!result.usable()){alert("CSV has no usable products",String.join("\n",result.diagnostics()));return;}catalog=result.products();source=f.toPath();service=new SaleService(repository,catalog);catalogStatus.setText("Loaded "+source+" · "+catalog.size()+" products");String d=result.diagnostics().isEmpty()?"No row issues":String.join("\n",result.diagnostics());message.setText("Catalog loaded. "+d);refresh();focusScanner();}catch(IOException ex){alert("Could not load CSV",ex.getMessage());}}
@@ -115,6 +207,7 @@ public final class PosApplication extends Application {
     private void focusScanner(){if(scan!=null&&!scan.isDisabled())Platform.runLater(scan::requestFocus);}
     private void refresh(){if(table!=null)table.getItems().setAll(service.lines());if(subtotal!=null){SaleTotals t=service.totals();subtotal.setText("Subtotal: "+money(t.subtotal()));gst.setText("GST (9%): "+money(t.gst()));total.setText("PAYABLE: "+money(t.total()));}if(scan!=null)scan.setDisable(catalog.isEmpty());if(completionButton!=null)completionButton.setDisable(catalog.isEmpty()||service.lines().isEmpty());}
     private boolean confirm(String title,String text){Alert a=new Alert(Alert.AlertType.CONFIRMATION,text,ButtonType.YES,ButtonType.NO);a.setTitle(title);a.setHeaderText(null);return a.showAndWait().orElse(ButtonType.NO)==ButtonType.YES;}
+    private void error(String title,String text){Alert a=new Alert(Alert.AlertType.ERROR,text,ButtonType.OK);a.setTitle(title);a.setHeaderText(null);a.showAndWait();}
     private void alert(String title,String text){Alert a=new Alert(Alert.AlertType.INFORMATION,text,ButtonType.OK);a.setTitle(title);a.setHeaderText(null);a.showAndWait();}
     private static String money(BigDecimal n){return "$"+n.setScale(2).toPlainString();}
 }

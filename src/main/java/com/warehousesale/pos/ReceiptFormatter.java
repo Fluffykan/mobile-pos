@@ -1,36 +1,53 @@
 package com.warehousesale.pos;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Locale;
 
 public final class ReceiptFormatter {
     private static final int RECEIPT_WIDTH = 32;
     private static final String RULE = "-".repeat(RECEIPT_WIDTH);
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd MMM yyyy  h:mm a", Locale.ENGLISH);
-    private static final DateTimeFormatter SUMMARY_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
 
     private ReceiptFormatter() {}
 
     public static String receipt(CompletedSale sale) {
+        return formatTransaction("Receipt", sale.id(), sale.completedAt(), sale.lines(),
+                new SaleTotals(sale.subtotal(), sale.gst(), sale.total()));
+    }
+
+    public static String stashPreview(StashRecord stash, List<SaleLine> lines) {
+        return formatTransaction("Stash", stash.id(), stash.createdAt(), lines, SaleTotals.from(lines));
+    }
+
+    static String formatDateTime(LocalDateTime date) {
+        return DATE.format(date);
+    }
+
+    private static String formatTransaction(String label, String id, LocalDateTime date,
+                                            List<SaleLine> lines, SaleTotals totals) {
         StringBuilder out = new StringBuilder();
-        String reference = sale.id().substring(0, Math.min(8, sale.id().length())).toUpperCase(Locale.ROOT);
+        String reference = id.substring(0, Math.min(8, id.length())).toUpperCase(Locale.ROOT);
+        String number = (label.equals("Stash") ? "S#" : "R#") + reference;
+        String timestamp = formatDateTime(date);
         out.append(RULE).append('\n');
-        out.append("Receipt: ").append(reference).append('\n');
-        out.append(DATE.format(sale.completedAt())).append('\n');
+        out.append(number).append(" ".repeat(RECEIPT_WIDTH - number.length() - timestamp.length()))
+                .append(timestamp).append('\n');
         out.append(RULE).append('\n');
 
-        for (SaleLine line : sale.lines()) {
+        for (SaleLine line : lines) {
             appendName(out, line.name());
             appendAmount(out, "  " + line.quantity() + " x " + currency(line.unitPrice()), currency(line.lineTotal()));
             out.append('\n');
         }
 
         out.append(RULE).append('\n');
-        appendAmount(out, "Subtotal", currency(sale.subtotal()));
-        appendAmount(out, "GST (9%)", currency(sale.gst()));
+        appendAmount(out, "Subtotal", currency(totals.subtotal()));
+        appendAmount(out, "GST (9%)", currency(totals.gst()));
         out.append(RULE).append('\n');
-        appendAmount(out, "TOTAL", currency(sale.total()));
+        appendAmount(out, "TOTAL", currency(totals.total()));
         out.append(RULE).append('\n');
         return out.toString();
     }
@@ -61,7 +78,7 @@ public final class ReceiptFormatter {
     }
 
     public static String summary(SalesSummary s) {
-        StringBuilder b = new StringBuilder("CUMULATIVE SALES SUMMARY\nGenerated ").append(SUMMARY_DATE.format(s.generatedAt()))
+        StringBuilder b = new StringBuilder("CUMULATIVE SALES SUMMARY\nGenerated ").append(formatDateTime(s.generatedAt()))
                 .append("\nTransactions: ").append(s.totals().transactionCount())
                 .append("\nSubtotal: ").append(m(s.totals().subtotal()))
                 .append("\nGST: ").append(m(s.totals().gst()))

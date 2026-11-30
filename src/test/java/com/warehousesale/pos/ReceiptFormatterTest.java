@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -29,8 +30,8 @@ class ReceiptFormatterTest {
         repo.saveActive(List.of(new SaleLine("0007A", "Renamed", new BigDecimal("99.00"), 1)));
         String reprint = ReceiptFormatter.receipt(new PosRepository(db).getSale(completed.id()).orElseThrow());
         assertEquals(firstPrint, reprint);
-        assertTrue(reprint.contains("Receipt: " + completed.id().substring(0, 8).toUpperCase(java.util.Locale.ROOT)));
-        assertTrue(reprint.contains(completed.completedAt().format(DateTimeFormatter.ofPattern("dd MMM yyyy  h:mm a", java.util.Locale.ENGLISH))));
+        assertTrue(reprint.contains("R#" + completed.id().substring(0, 8).toUpperCase(java.util.Locale.ROOT)
+                + "   " + completed.completedAt().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss"))));
         assertTrue(reprint.contains("Item, deluxe"));
         assertTrue(reprint.contains("  2 x $2.25"));
         assertTrue(reprint.contains("Subtotal") && reprint.contains("$4.50"));
@@ -57,6 +58,24 @@ class ReceiptFormatterTest {
         for (String printedLine : receipt.split("\\R")) assertTrue(printedLine.length() <= 32);
     }
 
+    @Test // POS-STASH-002, POS-HIST-003
+    void stashPreviewAndHistoryDetailsShareReceiptLayout() {
+        SaleLine line = new SaleLine("ABC", "A long product name for the receipt view", new BigDecimal("2.25"), 2);
+        LocalDateTime date = LocalDateTime.of(2026, 12, 1, 2, 55);
+        String id = "12345678-0000-0000-0000-000000000000";
+        SaleTotals totals = SaleTotals.from(List.of(line));
+        StashRecord stash = new StashRecord(id, date, 1, totals.total());
+        CompletedSale sale = new CompletedSale(id, date, List.of(line), totals.subtotal(), totals.gst(), totals.total());
+
+        String preview = ReceiptFormatter.stashPreview(stash, List.of(line));
+        String receipt = ReceiptFormatter.receipt(sale);
+        assertEquals(receipt.replace("R#12345678", "S#12345678"), preview);
+        assertEquals("S#12345678   01/12/2026 02:55:00", preview.split("\\R")[1]);
+        assertTrue(preview.contains("  2 x $2.25"));
+        assertTrue(preview.contains("GST (9%)"));
+        for (String row : preview.split("\\R")) assertTrue(row.length() <= 32);
+    }
+
     @Test // POS-STAT-004
     void cumulativeReportContainsGenerationTimeSalesTotalsAndQuantities() {
         PosRepository repo = new PosRepository(directory.resolve("summary.db"),
@@ -68,7 +87,7 @@ class ReceiptFormatterTest {
         String report = ReceiptFormatter.summary(summary);
 
         assertTrue(report.contains("CUMULATIVE SALES SUMMARY"));
-        assertTrue(report.contains(summary.generatedAt().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))));
+        assertTrue(report.contains(summary.generatedAt().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss"))));
         assertTrue(report.contains("Transactions: 1"));
         assertTrue(report.contains("Subtotal: 2.00"));
         assertTrue(report.contains("GST: 0.18"));

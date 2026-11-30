@@ -45,17 +45,18 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 ### 3. Stashed transactions
 
 - The cashier can stash a current transaction when a customer leaves temporarily, serve other customers, and later resume the stashed transaction without rescanning its items.
-- The cashier can view all stashed transactions, load one to continue adding items, and delete stashed transactions.
+- The stashed sales page has a stash-number search bar at the top. It shows matching stash numbers and creation date/time on the left, without item counts or totals. Clicking one displays its item details and totals on the right, using the receipt layout with a stash reference. The cashier can load one to continue adding items.
+- Each stashed sale has a checkbox in the leftmost position. Resume selected loads the one checked stash; with none or multiple checked, it shows an error and does not resume a sale. The cashier can check multiple stashed sales and use Delete selected to delete all checked sales together, delete one quickly with an `×` button beside its entry, or delete all stashed sales. Every deletion asks for confirmation first.
 
 ### 4. Completing or cancelling a transaction
 
 - The cashier can cancel the current transaction, clearing its items when the customer does not proceed with the purchase.
 - The cashier can close a transaction after a simple confirmation prompt. The application records its details, including the items sold and revenue earned, in a local database.
-- The application generates a compact, 32-character-wide sales receipt with a receipt reference and transaction date and time. Each item shows its name, then quantity × unit price and a right-aligned line total. Right-aligned subtotal before tax, GST, and final total follow. The receipt has no store-name heading or thank-you message. The cashier can print it.
+- The application generates a compact, 32-character-wide sales receipt. Its header contains only the receipt number and transaction date and time in `dd/MM/yyyy HH:mm:ss` format, on one line. Each item shows its name, then quantity × unit price and a right-aligned line total. Right-aligned subtotal before tax, GST, and final total follow. The receipt has no store-name heading or thank-you message. The cashier can print it.
 
 ### 5. Transaction history
 
-- The cashier can view a list of all past transactions and open an individual transaction to inspect its details.
+- The history page shows receipt numbers and completion date/time on the left, without item counts or totals, and the selected transaction's receipt on the right.
 - The cashier can delete an accidentally created transaction. The application warns the cashier before deletion.
 - The cashier can generate and print a receipt for any past transaction.
 
@@ -90,7 +91,8 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 
 - Save the active transaction after each item addition, quantity edit, and removal. On restart after a crash or accidental closure, restore the unfinished transaction with its items and quantities.
 - Allow the cashier to stash the active transaction and begin serving another customer. Keep each stashed transaction separate from the active transaction and from completed sales.
-- Provide a list of all stashed transactions with enough information to identify each one. Allow the cashier to load one, continue scanning or editing it, and delete one that is no longer needed.
+- Provide a stash-number search bar above the split view of stashed transactions. Search matches the displayed short number or full stash identifier. Show each stash number and creation date/time in `dd/MM/yyyy HH:mm:ss` format on the left, without item counts or totals. Clicking one entry shows its receipt-formatted preview on the right. Put a checkbox at the left of each entry for choosing stashes to resume or delete, including checked stashes hidden by the current search. Resume selected requires exactly one checked stash; Delete selected deletes all checked stashes.
+- Provide an `×` button beside each entry for quick deletion and a Delete all action. Confirm the exact deletion scope before every delete operation.
 
 ### 4. Cancel or complete a sale
 
@@ -102,8 +104,8 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 
 ### 5. View and correct transaction history
 
-- List completed transactions and allow the cashier to open one to see its item breakdown, subtotal, GST, and total.
-- Generate and print the compact sales receipt for a newly completed transaction or any selected past transaction. Show each item's name, quantity × unit price, and right-aligned line total, then the subtotal before GST, 9% GST, and the final total (subtotal plus GST). Include a short receipt reference and the transaction date and time, without a store-name heading or thank-you message.
+- Show completed transactions in a split view with the list on the left and the selected sale's receipt on the right.
+- Generate and print the compact sales receipt for a newly completed transaction or any selected past transaction. Show each item's name, quantity × unit price, and right-aligned line total, then the subtotal before GST, 9% GST, and the final total (subtotal plus GST). The header shows only a short receipt number and the transaction date and time on one line, without a store-name heading or thank-you message. Use the same header layout with a stash number for stash previews.
 - Allow deletion of an accidentally recorded completed transaction only after a warning and confirmation. Remove its contribution from sales statistics and the cumulative sales summary.
 
 ### 6. Review sales statistics

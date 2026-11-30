@@ -100,6 +100,31 @@ class PosRepositoryTest {
         assertTrue(repo.listSales().isEmpty());
     }
 
+    @Test // POS-STASH-002, POS-STASH-004
+    void readsStashDetailsAndDeletesSelectedBatchWithoutTouchingOtherSales() {
+        PosRepository repo = new PosRepository(directory.resolve("batch-stashes.db"));
+        SaleLine firstLine = line("A", "First", "1.00", 2);
+        SaleLine secondLine = line("B", "Second", "3.00", 1);
+        SaleLine survivorLine = line("C", "Survivor", "4.00", 1);
+        repo.saveActive(List.of(firstLine));
+        String first = repo.stashActive();
+        repo.saveActive(List.of(secondLine));
+        String second = repo.stashActive();
+        repo.saveActive(List.of(survivorLine));
+        String survivor = repo.stashActive();
+
+        assertEquals(List.of(firstLine), repo.getStashLines(first));
+        assertEquals(List.of(secondLine), repo.getStashLines(second));
+        repo.deleteStashes(List.of(first, second));
+
+        assertEquals(List.of(survivor), repo.listStashes().stream().map(StashRecord::id).toList());
+        assertEquals(List.of(survivorLine), repo.getStashLines(survivor));
+        assertTrue(repo.getStashLines(first).isEmpty());
+        assertTrue(repo.getStashLines(second).isEmpty());
+        assertTrue(repo.loadActive().isEmpty());
+        assertTrue(repo.listSales().isEmpty());
+    }
+
     @Test // POS-HIST-001, POS-HIST-002, POS-HIST-003, POS-HIST-006
     void completionStoresOneSnapshotClearsActiveAndDeletionRemovesOnlySelectedSale() {
         Path db = directory.resolve("history.db");
