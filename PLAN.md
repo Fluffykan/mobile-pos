@@ -1,0 +1,118 @@
+# Warehouse Sale Point of Sale Plan
+
+## App purpose
+
+Build an offline desktop point of sale application for a warehouse sale. A cashier selects a product CSV in the format of `PRice List Template.csv`, then uses a barcode scanner to build each customer's transaction. The application shows item quantities and prices, calculates the amount payable including 9% Goods and Services Tax (GST), and lets the cashier complete the sale and print a receipt. It stores transactions locally so the cashier can recover interrupted work, manage stashed sales, review past transactions, and inspect sales statistics. The application must work without internet access, and all data must be stored locally.
+
+## User requirements
+
+### 1. Product setup and startup
+
+- The cashier can select the source file containing products for the current sale. The application uses that file to match scanned barcode values to products.
+- Scanning and transaction processing are unavailable until a source file path has been selected.
+- The source file is a comma-separated CSV with a header row and the columns described below. The application identifies product fields by header name and skips the header row.
+
+#### Product input file format
+
+The input format is illustrated by [`PRice List Template.csv`](PRice%20List%20Template.csv). Its header is:
+
+```csv
+Name,Price,Barcode,SKU,Category,Stock,Taxable
+```
+
+| Column | Meaning |
+| --- | --- |
+| `Name` | Item name shown at checkout and on the receipt. |
+| `Price` | Unit selling price before GST, expressed as a decimal amount. |
+| `Barcode` | Scan value used to find the item. Read as text so leading zeros and letter suffixes are preserved. |
+| `SKU` | Product's stock-keeping code. |
+| `Category` | Product category. |
+| `Stock` | Stock quantity listed in the source file. |
+| `Taxable` | Tax status listed in the source file (the template uses `yes`). |
+
+Each subsequent CSV record represents one product. Read standard quoted CSV fields correctly, including names containing commas. `Name`, `Price`, and `Barcode` are required for checkout; report rows where these values are missing or invalid. The remaining columns are part of the input format but are not needed for barcode matching or the standard receipt. The current sale calculation applies 9% GST to the transaction subtotal, as specified below.
+
+### 2. Current transaction
+
+- Scanning a barcode adds the matching product to the current transaction. Scanning the same barcode again increases that product's quantity without requiring the cashier to interact with the application window.
+- The cashier can manually change an item's quantity to correct accidental scans and can remove an item entirely when the customer no longer wants it.
+- The cashier can see every item in the current transaction and verify it against the customer's physical items. Each item shows its name, quantity, unit price, and line total (`quantity × unit price`).
+- The transaction shows the sum of all line totals, GST equal to 9% of that sum, and the final amount payable equal to the sum plus GST. The cost breakdown updates as items are scanned or edited.
+- If the application is accidentally closed or crashes during a transaction, the cashier can recover that transaction's state and continue it on restart.
+
+### 3. Stashed transactions
+
+- The cashier can stash a current transaction when a customer leaves temporarily, serve other customers, and later resume the stashed transaction without rescanning its items.
+- The cashier can view all stashed transactions, load one to continue adding items, and delete stashed transactions.
+
+### 4. Completing or cancelling a transaction
+
+- The cashier can cancel the current transaction, clearing its items when the customer does not proceed with the purchase.
+- The cashier can confirm the items and complete a transaction. The application records its details, including the items sold and revenue earned, in a local database.
+- The application generates a standard receipt with each item's name, unit price, quantity, and line total, followed by the subtotal before tax, GST, and final total. The cashier can print it.
+
+### 5. Transaction history
+
+- The cashier can view a list of all past transactions and open an individual transaction to inspect its details.
+- The cashier can delete an accidentally created transaction. The application warns the cashier before deletion.
+- The cashier can generate and print a receipt for any past transaction.
+
+### 6. Sales statistics
+
+- The cashier can see the total sales amount both before and after GST, as well as the number of transactions.
+- The cashier can see the total quantity sold for each item across transactions.
+- The cashier can see average sales by day and total sales within a selected date range.
+- The cashier can see items ranked by quantity sold and by revenue generated. The item revenue ranking uses prices before GST.
+- The cashier can generate and print a cumulative summary of all completed sales up to the current point.
+
+## Required features
+
+### 1. Start a sale and load products
+
+- Provide a file picker for the cashier to select a local product source file for the current sale.
+- Read a CSV with the header and columns specified in the product input file format above. Match `Name`, `Price`, and `Barcode` by header name and skip the header row.
+- Show whether the source file loaded successfully and report missing or unusable barcode, name, or price data so the cashier can correct the CSV.
+- Disable barcode scanning and checkout until a product file has been selected and its required fields can be read. Scanned barcodes must be matched against the loaded products.
+
+### 2. Build and edit the active transaction
+
+- Keep barcode input ready on the checkout screen for a keyboard-style scanner. A successful scan adds the matching product with quantity one; another scan of the same barcode increments its quantity by one.
+- Show a clear message when a scanned barcode has no matching product, without adding an item or changing the totals.
+- List every product in the active transaction with its name, barcode, unit price, quantity, and line total. Update the list immediately after scans and edits.
+- Allow the cashier to set an existing item's quantity manually and to remove an item from the transaction entirely.
+- Show a live subtotal equal to the sum of line totals, GST equal to 9% of that subtotal, and a final amount payable equal to subtotal plus GST. Recalculate these values after every change.
+- Keep the displayed, stored, and printed monetary values consistent by using decimal currency calculations and one rounding policy.
+
+### 3. Recover and stash unfinished work
+
+- Save the active transaction after each item addition, quantity edit, and removal. On restart after a crash or accidental closure, restore the unfinished transaction with its items and quantities.
+- Allow the cashier to stash the active transaction and begin serving another customer. Keep each stashed transaction separate from the active transaction and from completed sales.
+- Provide a list of all stashed transactions with enough information to identify each one. Allow the cashier to load one, continue scanning or editing it, and delete one that is no longer needed.
+
+### 4. Cancel or complete a sale
+
+- Provide a cancel action that clears the active transaction without recording a completed sale.
+- Let the cashier review the transaction's items and totals before confirming completion.
+- When confirmed, record one completed transaction in SQLite with its items, quantities, unit prices, subtotal, GST, total payable, and completion time. Preserve the item details used at the time of sale even if the source file changes later.
+- Clear the active transaction after successful completion. A printing failure must not create a duplicate completed sale; the cashier can print the saved receipt again from history.
+- Apart from the items and costs of the transaction, it should also record the date and time at which the transaction was made.
+
+### 5. View and correct transaction history
+
+- List completed transactions and allow the cashier to open one to see its item breakdown, subtotal, GST, and total.
+- Generate and print a receipt for a newly completed transaction or any selected past transaction. Show each item's name, unit price, quantity, and line total (`unit price × quantity`), then the subtotal before GST, 9% GST, and the final total (subtotal plus GST). Include the transaction date and time.
+- Allow deletion of an accidentally recorded completed transaction only after a warning and confirmation. Remove its contribution from sales statistics and the cumulative sales summary.
+
+### 6. Review sales statistics
+
+- Show the number of completed transactions and total sales before GST, GST collected, and total sales including GST.
+- Show the total quantity sold for each item across completed transactions.
+- Provide date-range sales totals and average sales by day.
+- Rank items by quantity sold and separately by revenue generated before GST.
+- Calculate statistics from the remaining completed transactions so cancelled, unfinished, stashed, and deleted transactions are not counted.
+
+### 7. Print a cumulative sales summary
+
+- Generate a summary of all completed sales recorded up to the time the report is created, rather than individual receipts combined into one printout.
+- Include the report's generation time, transaction count, total sales before GST, GST collected, and total sales including GST. Include per-item quantities sold so the summary reflects the sale activity represented in the statistics.
+- Let the cashier print the summary using a locally available printer, with no internet connection required.

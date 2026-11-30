@@ -1,0 +1,29 @@
+
+## Technical design requirements
+
+### Application and deployment
+
+- Implement the desktop application in Java with JavaFX for the user interface.
+- Use SQLite for local storage through a bundled SQLite JDBC driver. The application must not require a separate database installation, database server, or network connection.
+- Package the application with `jlink` and `jpackage` so the cashier can install and run it without installing Java separately. Include only the Java modules and native dependencies needed by the application, and make the installer usable without internet access.
+- Keep the runtime and installer as small as practical. Avoid a browser engine, web server, cloud service, or dependencies that do not support a required feature.
+
+### Product input and checkout
+
+- Use the selected local CSV as the catalog for barcode lookup. Read the header row and the `Name,Price,Barcode,SKU,Category,Stock,Taxable` columns shown in `PRice List Template.csv`; identify the checkout fields by header name and skip the header row. No cashier column mapping or header-row choice is needed. Keep the CSV reader separate from checkout logic.
+- Treat `Barcode` as text so leading zeros and letter suffixes survive import. Parse standard quoted CSV fields, including names containing commas. Require usable `Name`, `Price`, and `Barcode` values and report missing or invalid rows. The other template columns are part of the input format but are not needed for barcode matching or the standard receipt.
+- Accept input from a barcode scanner operating as a keyboard device, allowing a scan to add or increment an item without mouse interaction. Keep the scan input ready during checkout while still allowing manual quantity changes and item removal.
+- Calculate money with decimal arithmetic rather than floating-point values. Apply the 9% GST rule and currency rounding consistently to the live transaction, stored transaction, receipt, and sales statistics.
+
+### Local data and recovery
+
+- Store the current in-progress transaction, stashed transactions, and completed transactions in SQLite. Persist changes to an in-progress transaction as they occur so it can be restored after an unexpected shutdown.
+- Complete, cancel, stash, resume, and delete transactions with database operations that leave the stored state consistent if the application stops unexpectedly.
+- Save each completed item's barcode, name, quantity, and unit price with the transaction so its history and receipt remain accurate even if the product source file later changes.
+- Derive sales statistics and the cumulative sales summary from completed transactions. Removing an accidentally created completed transaction must update those totals.
+
+### Printing
+
+- Use JavaFX printing to print a completed transaction's receipt, reprint a past transaction's receipt, and print the cumulative sales summary through the current point.
+- Show each receipt item's name, unit price, quantity, and line total, followed by the subtotal before GST, 9% GST, and final total. Include the transaction date and time.
+- Generate receipts and the sales summary from locally stored transaction data so printing works offline.
