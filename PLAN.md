@@ -9,6 +9,7 @@ Build an offline desktop point of sale application for a warehouse sale. A cashi
 ### 1. Product setup and startup
 
 - The cashier can select the source file containing products for the current sale. The application uses that file to match scanned barcode values to products.
+- After a usable product CSV is selected, the checkout screen automatically focuses the barcode input so the cashier can start scanning immediately.
 - Scanning and transaction processing are unavailable until a source file path has been selected.
 - The source file is a comma-separated CSV with a header row and the columns described below. The application identifies product fields by header name and skips the header row.
 
@@ -35,9 +36,10 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 ### 2. Current transaction
 
 - Scanning a barcode adds the matching product to the current transaction. Scanning the same barcode again increases that product's quantity without requiring the cashier to interact with the application window.
-- The cashier can manually change an item's quantity to correct accidental scans and can remove an item entirely when the customer no longer wants it.
+- Each checkout line has `+` and `−` buttons and a text field for changing its quantity, plus an `×` button for removing the item entirely. The `−` button stops at one; removal uses `×`.
 - The cashier can see every item in the current transaction and verify it against the customer's physical items. Each item shows its name, quantity, unit price, and line total (`quantity × unit price`).
 - The transaction shows the sum of all line totals, GST equal to 9% of that sum, and the final amount payable equal to the sum plus GST. The cost breakdown updates as items are scanned or edited.
+- On the checkout screen, subtotal sits above GST in a column at the bottom right, with a larger payable amount in the column to its right. Stash, cancel, and complete sale buttons sit at the bottom right. The item list has no empty leading column or unused bottom removal button.
 - If the application is accidentally closed or crashes during a transaction, the cashier can recover that transaction's state and continue it on restart.
 
 ### 3. Stashed transactions
@@ -48,8 +50,8 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 ### 4. Completing or cancelling a transaction
 
 - The cashier can cancel the current transaction, clearing its items when the customer does not proceed with the purchase.
-- The cashier can confirm the items and complete a transaction. The application records its details, including the items sold and revenue earned, in a local database.
-- The application generates a standard receipt with each item's name, unit price, quantity, and line total, followed by the subtotal before tax, GST, and final total. The cashier can print it.
+- The cashier can close a transaction after a simple confirmation prompt. The application records its details, including the items sold and revenue earned, in a local database.
+- The application generates a compact, 32-character-wide sales receipt with a receipt reference and transaction date and time. Each item shows its name, then quantity × unit price and a right-aligned line total. Right-aligned subtotal before tax, GST, and final total follow. The receipt has no store-name heading or thank-you message. The cashier can print it.
 
 ### 5. Transaction history
 
@@ -76,10 +78,11 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 
 ### 2. Build and edit the active transaction
 
-- Keep barcode input ready on the checkout screen for a keyboard-style scanner. A successful scan adds the matching product with quantity one; another scan of the same barcode increments its quantity by one.
+- Focus the barcode input automatically after a usable CSV loads and keep it ready on the checkout screen for a keyboard-style scanner. A successful scan adds the matching product with quantity one; another scan of the same barcode increments its quantity by one.
 - Show a clear message when a scanned barcode has no matching product, without adding an item or changing the totals.
 - List every product in the active transaction with its name, barcode, unit price, quantity, and line total. Update the list immediately after scans and edits.
-- Allow the cashier to set an existing item's quantity manually and to remove an item from the transaction entirely.
+- Give each line `+` and `−` quantity buttons, a quantity text field, and an `×` removal button. Accept positive whole numbers in the text field, prevent `−` from going below one, and use `×` to remove the whole line. Do not require row selection for these actions.
+- Use the checkout table width for its populated columns without an empty leading column. Place subtotal above GST at the bottom right, show a larger payable amount to their right, and align the stash, cancel, and complete buttons to the bottom right.
 - Show a live subtotal equal to the sum of line totals, GST equal to 9% of that subtotal, and a final amount payable equal to subtotal plus GST. Recalculate these values after every change.
 - Keep the displayed, stored, and printed monetary values consistent by using decimal currency calculations and one rounding policy.
 
@@ -92,7 +95,7 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 ### 4. Cancel or complete a sale
 
 - Provide a cancel action that clears the active transaction without recording a completed sale.
-- Let the cashier review the transaction's items and totals before confirming completion.
+- Ask the cashier whether to close the transaction, without a separate receipt or transaction review step.
 - When confirmed, record one completed transaction in SQLite with its items, quantities, unit prices, subtotal, GST, total payable, and completion time. Preserve the item details used at the time of sale even if the source file changes later.
 - Clear the active transaction after successful completion. A printing failure must not create a duplicate completed sale; the cashier can print the saved receipt again from history.
 - Apart from the items and costs of the transaction, it should also record the date and time at which the transaction was made.
@@ -100,7 +103,7 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 ### 5. View and correct transaction history
 
 - List completed transactions and allow the cashier to open one to see its item breakdown, subtotal, GST, and total.
-- Generate and print a receipt for a newly completed transaction or any selected past transaction. Show each item's name, unit price, quantity, and line total (`unit price × quantity`), then the subtotal before GST, 9% GST, and the final total (subtotal plus GST). Include the transaction date and time.
+- Generate and print the compact sales receipt for a newly completed transaction or any selected past transaction. Show each item's name, quantity × unit price, and right-aligned line total, then the subtotal before GST, 9% GST, and the final total (subtotal plus GST). Include a short receipt reference and the transaction date and time, without a store-name heading or thank-you message.
 - Allow deletion of an accidentally recorded completed transaction only after a warning and confirmation. Remove its contribution from sales statistics and the cumulative sales summary.
 
 ### 6. Review sales statistics

@@ -29,15 +29,32 @@ class ReceiptFormatterTest {
         repo.saveActive(List.of(new SaleLine("0007A", "Renamed", new BigDecimal("99.00"), 1)));
         String reprint = ReceiptFormatter.receipt(new PosRepository(db).getSale(completed.id()).orElseThrow());
         assertEquals(firstPrint, reprint);
-        assertTrue(reprint.contains(completed.id()));
-        assertTrue(reprint.contains(completed.completedAt().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))));
+        assertTrue(reprint.contains("Receipt: " + completed.id().substring(0, 8).toUpperCase(java.util.Locale.ROOT)));
+        assertTrue(reprint.contains(completed.completedAt().format(DateTimeFormatter.ofPattern("dd MMM yyyy  h:mm a", java.util.Locale.ENGLISH))));
         assertTrue(reprint.contains("Item, deluxe"));
-        assertTrue(reprint.contains("2.25 x 2 = 4.50"));
-        assertTrue(reprint.contains("Subtotal") && reprint.contains("4.50"));
-        assertTrue(reprint.contains("GST (9%)") && reprint.contains("0.41"));
-        assertTrue(reprint.contains("TOTAL") && reprint.contains("4.91"));
+        assertTrue(reprint.contains("  2 x $2.25"));
+        assertTrue(reprint.contains("Subtotal") && reprint.contains("$4.50"));
+        assertTrue(reprint.contains("GST (9%)") && reprint.contains("$0.41"));
+        assertTrue(reprint.contains("TOTAL") && reprint.contains("$4.91"));
+        assertFalse(reprint.contains("WAREHOUSE SALE"));
+        assertFalse(reprint.contains("Thank you for shopping"));
+        for (String line : reprint.split("\\R")) assertTrue(line.length() <= 32, "Receipt line too wide: " + line);
         assertFalse(reprint.contains("Renamed"));
         assertFalse(reprint.contains("99.00"));
+    }
+
+    @Test
+    void receiptWrapsLongProductNamesAndAlignsAmounts() {
+        SaleLine line = new SaleLine("ABC", "Extra long product name for testing wrapping", new BigDecimal("12.00"), 2);
+        CompletedSale sale = new CompletedSale("12345678-0000-0000-0000-000000000000",
+                java.time.LocalDateTime.of(2026, 12, 1, 2, 55), List.of(line),
+                new BigDecimal("24.00"), new BigDecimal("2.16"), new BigDecimal("26.16"));
+        String receipt = ReceiptFormatter.receipt(sale);
+
+        assertTrue(receipt.contains("Extra long product name for\ntesting wrapping\n"));
+        assertTrue(receipt.contains("  2 x $12.00" + " ".repeat(14) + "$24.00"));
+        assertTrue(receipt.contains("Subtotal" + " ".repeat(18) + "$24.00"));
+        for (String printedLine : receipt.split("\\R")) assertTrue(printedLine.length() <= 32);
     }
 
     @Test // POS-STAT-004
