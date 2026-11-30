@@ -16,6 +16,7 @@ import javafx.stage.*;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -304,9 +305,23 @@ public final class PosApplication extends Application {
                     printText(ReceiptFormatter.summary(summary));
             }catch(IllegalArgumentException ex){error("Invalid date range",ex.getMessage());}
         });
+        Button export=new Button("Export sales report");export.setOnAction(e->{
+            try{
+                SalesSummary summary=statistics.summary(from.getValue(),to.getValue());
+                FileChooser chooser=new FileChooser();chooser.setTitle("Save sales report CSV");
+                chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV files","*.csv"));
+                chooser.setInitialFileName(SalesReportCsv.suggestedFileName(summary.from(),summary.to()));
+                java.io.File file=chooser.showSaveDialog(stage);
+                if(file==null)return;
+                String report=SalesReportCsv.format(summary,repository.listSales());
+                Files.writeString(file.toPath(),report,StandardCharsets.UTF_8);
+                alert("Sales report saved",file.getAbsolutePath());
+            }catch(IllegalArgumentException ex){error("Invalid date range",ex.getMessage());}
+            catch(IOException ex){error("Could not save sales report",ex.getMessage());}
+        });
         HBox dates=new HBox(8,new Label("From"),from,new Label("To"),to,today,all,refresh);
         dates.setAlignment(Pos.CENTER_LEFT);
-        box.getChildren().addAll(dates,status,new Label("Item sales summary"),items,totals,print);
+        box.getChildren().addAll(dates,status,new Label("Item sales summary"),items,totals,new HBox(8,print,export));
         VBox.setVgrow(items,Priority.ALWAYS);
         tab.setContent(box);tab.setOnSelectionChanged(e->{if(tab.isSelected())reload.run();});reload.run();return tab;
     }

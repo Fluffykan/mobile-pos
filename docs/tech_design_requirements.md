@@ -20,10 +20,19 @@
 - Store the current in-progress transaction, stashed transactions, and completed transactions in SQLite. Persist changes to an in-progress transaction as they occur so it can be restored after an unexpected shutdown.
 - Complete, cancel, stash, resume, and delete transactions with database operations that leave the stored state consistent if the application stops unexpectedly.
 - Save each completed item's barcode, name, quantity, and unit price with the transaction so its history and receipt remain accurate even if the product source file later changes.
+- Save each newly completed item's SKU with the transaction for CSV reporting. Migrate existing databases without deleting sales; completed items recorded before SKU storage was available have a blank SKU in exports.
 - Derive sales statistics and the cumulative sales summary from completed transactions. Removing an accidentally created completed transaction must update those totals.
+- Derive the CSV sales report from the same remaining completed transactions and saved monetary values, names, SKUs, payment methods, and completion times. Do not look up historical report details in the currently selected product CSV or current payment-method settings.
 
 ### Printing
 
 - Use JavaFX printing to print a completed transaction's receipt, reprint a past transaction's receipt, and print the cumulative sales summary through the current point.
 - Show each receipt item's name, unit price, quantity, and line total, followed by the subtotal before GST, 9% GST, and final total. Include the transaction date and time.
 - Generate receipts and the sales summary from locally stored transaction data so printing works offline.
+
+### CSV sales report
+
+- Provide a save-file dialog from the Summary page, with an export button beside Print sales summary. Export the same inclusive local-date range currently selected there, including open-ended ranges.
+- Write a local CSV with the supplied sales-report sample's section order and labels. Preserve its report-level summary, day-by-day breakdown, top-selling items, and transaction rows, adding an `Other` column for NETS and any configured payment method outside the three named sample categories.
+- Preserve exact saved payment-method names in transaction rows. Use saved totals, including the completed sale's subtotal and GST, so CSV totals reconcile with the Summary page. Generate valid quoted CSV for commas, quotation marks, and line breaks in text fields.
+- Keep export read-only with respect to transactions. Report file-write failure and allow retry or a different destination. A cancelled save does not create a report or change sales.

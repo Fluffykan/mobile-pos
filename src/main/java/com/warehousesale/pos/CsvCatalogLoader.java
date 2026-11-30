@@ -37,7 +37,7 @@ public final class CsvCatalogLoader {
                  catch(Exception e) { reason="missing or invalid price"; }
             if(reason==null && products.containsKey(barcode)) reason="duplicate barcode";
             if(reason!=null) errors.add("Record "+(r+1)+": "+reason);
-            else products.put(barcode,new Product(name,price.setScale(2),barcode));
+            else products.put(barcode,new Product(name,price.setScale(2),barcode,ix.containsKey("sku")?get(row,ix.get("sku")).trim():""));
         }
         return new CatalogLoadResult(path,Collections.unmodifiableMap(products),List.copyOf(errors));
     }

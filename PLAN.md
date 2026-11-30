@@ -72,6 +72,7 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 - The cashier can see average sales by day and total sales within a selected date range.
 - The cashier can see items ranked by quantity sold and by revenue generated. The item revenue ranking uses prices before GST.
 - The cashier can generate and print a cumulative summary of all completed sales up to the current point.
+- The cashier can export the Summary page's selected date range as a CSV sales report using a button beside Print sales summary. The report follows `sales-report-2026-12-01-to-2026-12-01.csv`: a report heading and generation time, summary totals, a day-by-day breakdown, top-selling items, and individual transactions. Open-ended date filters have the same meaning as on the Summary page.
 
 ## Required features
 
@@ -129,3 +130,12 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 - Include the selected period, generation time, transaction count, total sales before GST, GST collected, and total sales including GST. Include per-item quantities and revenue. Use the receipt's compact layout, separators, and aligned monetary amounts.
 - Confirm the date range with the cashier before printing.
 - Let the cashier print the summary using a locally available printer, with no internet connection required.
+
+### 8. Export a detailed CSV sales report
+
+- Place an Export sales report button beside Print sales summary on the Summary page. Let the cashier choose where to save the CSV, and export the currently selected inclusive date range; either end may be empty.
+- Follow the supplied `sales-report-2026-12-01-to-2026-12-01.csv` section order and field labels: report heading and generation time; `SUMMARY`; `DAY-BY-DAY BREAKDOWN`; `TOP SELLING ITEMS`; `TRANSACTIONS`. Add an `Other` payment column to the daily breakdown for NETS and configured methods other than Cash, Credit/Debit Card, and Paynow QR.
+- Show completed order count, units sold, subtotal before GST, GST collected, total including GST, average total per completed order, and refunded/voided order count. The current application has no refund or void workflow, so refunded/voided count is zero and every exported transaction has `Completed` status.
+- Include daily order count, GST, and total collected by payment category; top-selling item name, saved SKU, quantity, and pre-GST revenue; and each completed transaction's receipt number, date, time, status, exact saved payment-method name, subtotal, GST, and total.
+- Save SKU with future completed sale items so later catalog changes cannot alter historical report rows. Existing sale items whose SKU was not recorded retain a blank SKU after database migration.
+- Generate the report from remaining completed sales as of export time. Cancelled, stashed, active, and deleted sales do not contribute. A cancelled save or failed file write leaves saved sales unchanged and reports the outcome. Quote CSV fields containing commas, quotes, or line breaks correctly.
