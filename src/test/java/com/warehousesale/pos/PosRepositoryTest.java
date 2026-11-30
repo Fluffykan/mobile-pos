@@ -149,4 +149,19 @@ class PosRepositoryTest {
         assertTrue(repo.getSale(second.id()).isEmpty());
         assertEquals(List.of(first.id()), repo.listSales().stream().map(CompletedSale::id).toList());
     }
+
+    @Test // POS-HIST-006
+    void batchHistoryDeletionRemovesOnlyChosenSalesAndTheirItems() {
+        PosRepository repo = new PosRepository(directory.resolve("batch-history.db"));
+        CompletedSale first = repo.complete(List.of(line("A", "First", "1.00", 1)));
+        CompletedSale second = repo.complete(List.of(line("B", "Second", "2.00", 1)));
+        CompletedSale survivor = repo.complete(List.of(line("C", "Survivor", "3.00", 1)));
+
+        repo.deleteSales(List.of(first.id(), second.id()));
+
+        assertTrue(repo.getSale(first.id()).isEmpty());
+        assertTrue(repo.getSale(second.id()).isEmpty());
+        assertEquals(List.of(survivor.id()), repo.listSales().stream().map(CompletedSale::id).toList());
+        assertEquals(List.of(line("C", "Survivor", "3.00", 1)), repo.getSale(survivor.id()).orElseThrow().lines());
+    }
 }

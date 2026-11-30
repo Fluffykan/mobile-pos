@@ -57,8 +57,9 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 ### 5. Transaction history
 
 - The history page shows receipt numbers and completion date/time on the left, without item counts or totals, and the selected transaction's receipt on the right.
-- The cashier can delete an accidentally created transaction. The application warns the cashier before deletion.
-- The cashier can generate and print a receipt for any past transaction.
+- The history page has a receipt-number search bar and an inclusive date-range filter. Either date may be left empty for an open-ended range. A Clear dates button resets both date fields without clearing receipt-number search.
+- Each transaction has a checkbox at the left for selecting receipts to print or delete. The cashier can check multiple transactions and delete them together, delete one quickly with an `×` beside its entry, or delete all. Every deletion asks for confirmation and removes the sales from statistics.
+- Print receipt prints the one checked transaction, including when it is hidden by a filter. It reports an error when none or multiple transactions are checked.
 
 ### 6. Sales statistics
 
@@ -105,8 +106,10 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 ### 5. View and correct transaction history
 
 - Show completed transactions in a split view with the list on the left and the selected sale's receipt on the right.
+- Search by receipt number and filter by an inclusive start and end date; allow either date to be empty. A Clear dates button resets both date fields while retaining the receipt-number search. Keep checkbox selections while filters change. Clicking a row previews its receipt independently of checkbox selection.
+- Put a checkbox at the left of each history entry. Print receipt requires exactly one checked sale and reports an error for zero or multiple checked sales. Delete selected removes all checked sales, including those hidden by filters; also provide per-entry `×` deletion and Delete all. Confirm every deletion before changing history and statistics.
 - Generate and print the compact sales receipt for a newly completed transaction or any selected past transaction. Show each item's name, quantity × unit price, and right-aligned line total, then the subtotal before GST, 9% GST, and the final total (subtotal plus GST). The header shows only a short receipt number and the transaction date and time on one line, without a store-name heading or thank-you message. Use the same header layout with a stash number for stash previews.
-- Allow deletion of an accidentally recorded completed transaction only after a warning and confirmation. Remove its contribution from sales statistics and the cumulative sales summary.
+- Remove deleted transactions' contribution from sales statistics and the cumulative sales summary.
 
 ### 6. Review sales statistics
 

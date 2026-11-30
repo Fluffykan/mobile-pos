@@ -179,21 +179,70 @@ public final class PosApplication extends Application {
     private Tab historyTab(){
         Tab tab=new Tab("History");
         ListView<CompletedSale> list=new ListView<>();
+        List<CompletedSale> allSales=new ArrayList<>();
+        Set<String> checkedSales=new HashSet<>();
         TextArea details=detailsArea();
-        list.setCellFactory(view->new ListCell<>(){@Override protected void updateItem(CompletedSale sale,boolean empty){super.updateItem(sale,empty);
-            setText(empty||sale==null?null:"Receipt #"+sale.id().substring(0,8).toUpperCase(Locale.ROOT)+" · "+ReceiptFormatter.formatDateTime(sale.completedAt()));}});
-        list.getSelectionModel().selectedItemProperty().addListener((obs,oldSale,sale)->details.setText(sale==null?"":ReceiptFormatter.receipt(sale)));
-        Runnable reload=()->{list.getItems().setAll(repository.listSales());details.clear();};
-        tab.setOnSelectionChanged(e->{if(tab.isSelected())reload.run();});
-        Button refresh=new Button("Refresh");refresh.setOnAction(e->reload.run());
-        Button print=new Button("Print receipt");print.setOnAction(e->{CompletedSale sale=list.getSelectionModel().getSelectedItem();if(sale!=null)printText(ReceiptFormatter.receipt(sale));});
-        Button delete=new Button("Delete sale");delete.setOnAction(e->{CompletedSale sale=list.getSelectionModel().getSelectedItem();
-            if(sale!=null&&confirm("Delete completed sale?","This removes it from history and statistics. Continue?")){
-                try{repository.deleteSale(sale.id());reload.run();}catch(Exception ex){alert("Cannot delete sale",ex.getMessage());}
+        TextField search=new TextField();search.setPromptText("Search receipt number");
+        DatePicker from=new DatePicker(),to=new DatePicker();
+        Label filterError=new Label();filterError.setStyle("-fx-text-fill: #b00020;");
+        Runnable filter=()->{
+            try{
+                list.getItems().setAll(HistoryFilter.apply(allSales,search.getText(),from.getValue(),to.getValue()));
+                filterError.setText("");
+            }catch(IllegalArgumentException ex){list.getItems().clear();filterError.setText(ex.getMessage());}
+            details.clear();
+        };
+        search.textProperty().addListener((obs,oldValue,newValue)->filter.run());
+        from.valueProperty().addListener((obs,oldValue,newValue)->filter.run());
+        to.valueProperty().addListener((obs,oldValue,newValue)->filter.run());
+        Runnable reload=()->{checkedSales.clear();allSales.clear();allSales.addAll(repository.listSales());filter.run();};
+        list.setCellFactory(view->new ListCell<>(){
+            private final CheckBox checkbox=new CheckBox();
+            private final Label summary=new Label();
+            private final Button remove=new Button("×");
+            private final HBox row=new HBox(8,checkbox,summary,remove);
+            {HBox.setHgrow(summary,Priority.ALWAYS);summary.setMaxWidth(Double.MAX_VALUE);
+                checkbox.setAccessibleText("Select receipt for printing or deletion");
+                checkbox.setOnAction(e->{CompletedSale sale=getItem();if(sale!=null){
+                    if(checkbox.isSelected())checkedSales.add(sale.id());else checkedSales.remove(sale.id());
+                }});
+                remove.setAccessibleText("Delete completed sale");
+                remove.setOnAction(e->{CompletedSale sale=getItem();if(sale!=null)deleteSales(List.of(sale.id()),reload);});}
+            @Override protected void updateItem(CompletedSale sale,boolean empty){super.updateItem(sale,empty);
+                if(empty||sale==null){setGraphic(null);return;}
+                checkbox.setSelected(checkedSales.contains(sale.id()));
+                summary.setText("Receipt #"+sale.id().substring(0,8).toUpperCase(Locale.ROOT)+" · "+ReceiptFormatter.formatDateTime(sale.completedAt()));
+                setGraphic(row);
             }
         });
-        VBox left=new VBox(10,new HBox(8,refresh,print,delete),list);VBox.setVgrow(list,Priority.ALWAYS);
-        tab.setContent(splitPage(left,details));return tab;
+        list.getSelectionModel().selectedItemProperty().addListener((obs,oldSale,sale)->details.setText(sale==null?"":ReceiptFormatter.receipt(sale)));
+        tab.setOnSelectionChanged(e->{if(tab.isSelected())reload.run();});
+        Button refresh=new Button("Refresh");refresh.setOnAction(e->reload.run());
+        Button print=new Button("Print receipt");print.setOnAction(e->{
+            if(checkedSales.size()!=1){error("Cannot print receipt",checkedSales.isEmpty()
+                    ?"Check one receipt to print."
+                    :"Only one receipt can be printed at a time. Uncheck the others.");return;}
+            allSales.stream().filter(sale->checkedSales.contains(sale.id())).findFirst()
+                    .ifPresent(sale->printText(ReceiptFormatter.receipt(sale)));
+        });
+        Button deleteSelected=new Button("Delete selected");
+        deleteSelected.setOnAction(e->deleteSales(allSales.stream().map(CompletedSale::id).filter(checkedSales::contains).toList(),reload));
+        Button deleteAll=new Button("Delete all");
+        deleteAll.setOnAction(e->deleteSales(allSales.stream().map(CompletedSale::id).toList(),reload));
+        VBox left=new VBox(10,new HBox(8,print,deleteSelected,deleteAll,refresh),list);VBox.setVgrow(list,Priority.ALWAYS);
+        BorderPane page=new BorderPane();
+        Button clearDates=new Button("Clear dates");
+        clearDates.setOnAction(e->{from.setValue(null);to.setValue(null);});
+        HBox filters=new HBox(8,new Label("Receipt number"),search,new Label("From"),from,new Label("To"),to,clearDates);
+        filters.setAlignment(Pos.CENTER_LEFT);filters.setPadding(new Insets(12,12,0,12));HBox.setHgrow(search,Priority.ALWAYS);
+        page.setTop(new VBox(4,filters,filterError));page.setCenter(splitPage(left,details));
+        tab.setContent(page);return tab;
+    }
+    private void deleteSales(List<String> ids,Runnable reload){
+        if(ids.isEmpty())return;
+        String prompt=ids.size()==1?"Delete this completed sale?":"Delete "+ids.size()+" completed sales?";
+        if(!confirm("Delete completed sales?",prompt+" This removes them from history and statistics."))return;
+        try{repository.deleteSales(ids);reload.run();}catch(Exception ex){alert("Cannot delete completed sales",ex.getMessage());}
     }
     private TextArea detailsArea(){TextArea area=new TextArea();area.setEditable(false);area.setWrapText(false);area.setStyle("-fx-font-family: 'Consolas'; -fx-font-size: 14px;");area.setPromptText("Select a transaction to view its details");return area;}
     private SplitPane splitPage(Node left,Node right){SplitPane pane=new SplitPane(left,right);pane.setDividerPositions(0.5);pane.setPadding(new Insets(12));return pane;}
