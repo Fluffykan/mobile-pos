@@ -9,6 +9,7 @@ import java.util.*;
 
 /** SQLite persistence boundary for active, stashed and completed sales. */
 public final class PosRepository {
+    private static final List<String> DEFAULT_PAYMENT_METHODS = List.of("Cash", "Credit/Debit Card", "Paynow QR", "NETS");
     private final String url; private final Clock clock;
     public PosRepository(Path dbPath) { this(dbPath,Clock.systemDefaultZone()); }
     public PosRepository(Path dbPath, Clock clock) {
@@ -22,6 +23,47 @@ public final class PosRepository {
             s.execute("CREATE TABLE IF NOT EXISTS stash_items(stash_id TEXT NOT NULL REFERENCES stashes(id) ON DELETE CASCADE,barcode TEXT NOT NULL,name TEXT NOT NULL,price TEXT NOT NULL,qty INTEGER NOT NULL,PRIMARY KEY(stash_id,barcode))");
             s.execute("CREATE TABLE IF NOT EXISTS sales(id TEXT PRIMARY KEY,completed_at TEXT NOT NULL,subtotal TEXT NOT NULL,gst TEXT NOT NULL,total TEXT NOT NULL)");
             s.execute("CREATE TABLE IF NOT EXISTS sale_items(sale_id TEXT NOT NULL REFERENCES sales(id) ON DELETE CASCADE,barcode TEXT NOT NULL,name TEXT NOT NULL,price TEXT NOT NULL,qty INTEGER NOT NULL,PRIMARY KEY(sale_id,barcode))");
+            s.execute("CREATE TABLE IF NOT EXISTS payment_methods(name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE)");
+            try (ResultSet columns = c.getMetaData().getColumns(null, null, "sales", "payment_method")) {
+                if (!columns.next()) s.execute("ALTER TABLE sales ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'Unknown'");
+            }
+            try (ResultSet methods = s.executeQuery("SELECT COUNT(*) FROM payment_methods")) {
+                if (methods.next() && methods.getInt(1) == 0) {
+                    try (PreparedStatement insert = c.prepareStatement("INSERT INTO payment_methods(name,name_key) VALUES(?,?)")) {
+                        for (String name : DEFAULT_PAYMENT_METHODS) {
+                            insert.setString(1, name);insert.setString(2, paymentKey(name));insert.addBatch();
+                        }
+                        insert.executeBatch();
+                    }
+                }
+            }
+        }catch(SQLException e){throw failure(e);}
+    }
+    private static String paymentKey(String name) { return name.strip().toLowerCase(Locale.ROOT); }
+    public synchronized List<String> listPaymentMethods() {
+        try (Connection c=open();Statement s=c.createStatement();ResultSet r=s.executeQuery("SELECT name FROM payment_methods ORDER BY rowid")) {
+            List<String> methods=new ArrayList<>();while(r.next())methods.add(r.getString(1));return methods;
+        }catch(SQLException e){throw failure(e);}
+    }
+    public synchronized void addPaymentMethod(String rawName) {
+        if(rawName==null||rawName.isBlank())throw new IllegalArgumentException("Enter a payment method name");
+        String name=rawName.strip();
+        if(name.length()>80||name.chars().anyMatch(Character::isISOControl))throw new IllegalArgumentException("Payment method name must be at most 80 characters and contain no control characters");
+        try(Connection c=open();PreparedStatement p=c.prepareStatement("INSERT INTO payment_methods(name,name_key) VALUES(?,?)")) {
+            p.setString(1,name);p.setString(2,paymentKey(name));p.executeUpdate();
+        }catch(SQLException e){if(e.getMessage().contains("UNIQUE"))throw new IllegalArgumentException("A payment method with that name already exists");throw failure(e);}
+    }
+    public synchronized void deletePaymentMethod(String name) {
+        Objects.requireNonNull(name);
+        try(Connection c=open()) {
+            c.setAutoCommit(false);
+            try(Statement s=c.createStatement();ResultSet r=s.executeQuery("SELECT COUNT(*) FROM payment_methods")) {
+                if(r.next()&&r.getInt(1)<=1)throw new IllegalStateException("At least one payment method must remain");
+            }
+            try(PreparedStatement p=c.prepareStatement("DELETE FROM payment_methods WHERE name_key=?")) {
+                p.setString(1,paymentKey(name));if(p.executeUpdate()==0)throw new IllegalArgumentException("Payment method not found");
+            }
+            c.commit();
         }catch(SQLException e){throw failure(e);}
     }
     public synchronized List<SaleLine> loadActive(){try(Connection c=open();Statement s=c.createStatement();ResultSet r=s.executeQuery("SELECT barcode,name,price,qty FROM active_items ORDER BY rowid")){List<SaleLine> x=new ArrayList<>();while(r.next())x.add(line(r));return x;}catch(SQLException e){throw failure(e);}}
@@ -33,9 +75,32 @@ public final class PosRepository {
     public synchronized List<SaleLine> getStashLines(String id){try(Connection c=open();PreparedStatement p=c.prepareStatement("SELECT barcode,name,price,qty FROM stash_items WHERE stash_id=? ORDER BY rowid")){p.setString(1,id);try(ResultSet r=p.executeQuery()){List<SaleLine> lines=new ArrayList<>();while(r.next())lines.add(line(r));return lines;}}catch(SQLException e){throw failure(e);}}
     public synchronized void deleteStash(String id){deleteStashes(List.of(id));}
     public synchronized void deleteStashes(Collection<String> ids){Objects.requireNonNull(ids);if(ids.isEmpty())return;try(Connection c=open()){c.setAutoCommit(false);try(PreparedStatement p=c.prepareStatement("DELETE FROM stashes WHERE id=?")){for(String id:ids){p.setString(1,id);p.addBatch();}p.executeBatch();}c.commit();}catch(SQLException e){throw failure(e);}}
-    public synchronized CompletedSale complete(List<SaleLine> lines){if(lines.isEmpty())throw new IllegalArgumentException("Cannot complete an empty sale");SaleTotals t=SaleTotals.from(lines);String id=UUID.randomUUID().toString();LocalDateTime now=LocalDateTime.now(clock);try(Connection c=open()){c.setAutoCommit(false);try(PreparedStatement p=c.prepareStatement("INSERT INTO sales VALUES(?,?,?,?,?)")){p.setString(1,id);p.setString(2,now.toString());p.setString(3,t.subtotal().toPlainString());p.setString(4,t.gst().toPlainString());p.setString(5,t.total().toPlainString());p.executeUpdate();}try(PreparedStatement p=c.prepareStatement("INSERT INTO sale_items VALUES(?,?,?,?,?)")){for(SaleLine l:lines){p.setString(1,id);p.setString(2,l.barcode());p.setString(3,l.name());p.setString(4,l.unitPrice().toPlainString());p.setInt(5,l.quantity());p.addBatch();}p.executeBatch();}try(Statement s=c.createStatement()){s.executeUpdate("DELETE FROM active_items");}c.commit();return new CompletedSale(id,now,List.copyOf(lines),t.subtotal(),t.gst(),t.total());}catch(SQLException e){throw failure(e);}}
+    public synchronized CompletedSale complete(List<SaleLine> lines){return complete(lines,"Cash");}
+    public synchronized CompletedSale complete(List<SaleLine> lines,String paymentMethod){
+        if(lines.isEmpty())throw new IllegalArgumentException("Cannot complete an empty sale");
+        if(paymentMethod==null||paymentMethod.isBlank())throw new IllegalArgumentException("Select a payment method");
+        SaleTotals t=SaleTotals.from(lines);String id=UUID.randomUUID().toString();LocalDateTime now=LocalDateTime.now(clock);
+        try(Connection c=open()){
+            c.setAutoCommit(false);
+            String savedMethod;
+            try(PreparedStatement p=c.prepareStatement("SELECT name FROM payment_methods WHERE name_key=?")){
+                p.setString(1,paymentKey(paymentMethod));try(ResultSet r=p.executeQuery()){
+                    if(!r.next())throw new IllegalArgumentException("Payment method is no longer available");
+                    savedMethod=r.getString(1);
+                }
+            }
+            try(PreparedStatement p=c.prepareStatement("INSERT INTO sales(id,completed_at,subtotal,gst,total,payment_method) VALUES(?,?,?,?,?,?)")){
+                p.setString(1,id);p.setString(2,now.toString());p.setString(3,t.subtotal().toPlainString());p.setString(4,t.gst().toPlainString());p.setString(5,t.total().toPlainString());p.setString(6,savedMethod);p.executeUpdate();
+            }
+            try(PreparedStatement p=c.prepareStatement("INSERT INTO sale_items VALUES(?,?,?,?,?)")){
+                for(SaleLine l:lines){p.setString(1,id);p.setString(2,l.barcode());p.setString(3,l.name());p.setString(4,l.unitPrice().toPlainString());p.setInt(5,l.quantity());p.addBatch();}p.executeBatch();
+            }
+            try(Statement s=c.createStatement()){s.executeUpdate("DELETE FROM active_items");}
+            c.commit();return new CompletedSale(id,now,List.copyOf(lines),t.subtotal(),t.gst(),t.total(),savedMethod);
+        }catch(SQLException e){throw failure(e);}
+    }
     public synchronized List<CompletedSale> listSales(){try(Connection c=open();Statement s=c.createStatement();ResultSet r=s.executeQuery("SELECT id FROM sales ORDER BY completed_at DESC")){List<String> ids=new ArrayList<>();while(r.next())ids.add(r.getString(1));List<CompletedSale> out=new ArrayList<>();for(String id:ids)getSale(id).ifPresent(out::add);return out;}catch(SQLException e){throw failure(e);}}
-    public synchronized Optional<CompletedSale> getSale(String id){try(Connection c=open();PreparedStatement p=c.prepareStatement("SELECT completed_at,subtotal,gst,total FROM sales WHERE id=?")){p.setString(1,id);try(ResultSet r=p.executeQuery()){if(!r.next())return Optional.empty();LocalDateTime at=LocalDateTime.parse(r.getString(1));List<SaleLine> lines=new ArrayList<>();try(PreparedStatement q=c.prepareStatement("SELECT barcode,name,price,qty FROM sale_items WHERE sale_id=? ORDER BY rowid")){q.setString(1,id);try(ResultSet ir=q.executeQuery()){while(ir.next())lines.add(line(ir));}}return Optional.of(new CompletedSale(id,at,List.copyOf(lines),new BigDecimal(r.getString(2)),new BigDecimal(r.getString(3)),new BigDecimal(r.getString(4))));}}catch(SQLException e){throw failure(e);}}
+    public synchronized Optional<CompletedSale> getSale(String id){try(Connection c=open();PreparedStatement p=c.prepareStatement("SELECT completed_at,subtotal,gst,total,payment_method FROM sales WHERE id=?")){p.setString(1,id);try(ResultSet r=p.executeQuery()){if(!r.next())return Optional.empty();LocalDateTime at=LocalDateTime.parse(r.getString(1));List<SaleLine> lines=new ArrayList<>();try(PreparedStatement q=c.prepareStatement("SELECT barcode,name,price,qty FROM sale_items WHERE sale_id=? ORDER BY rowid")){q.setString(1,id);try(ResultSet ir=q.executeQuery()){while(ir.next())lines.add(line(ir));}}return Optional.of(new CompletedSale(id,at,List.copyOf(lines),new BigDecimal(r.getString(2)),new BigDecimal(r.getString(3)),new BigDecimal(r.getString(4)),r.getString(5)));}}catch(SQLException e){throw failure(e);}}
     public synchronized void deleteSale(String id){deleteSales(List.of(id));}
     public synchronized void deleteSales(Collection<String> ids){Objects.requireNonNull(ids);if(ids.isEmpty())return;try(Connection c=open()){c.setAutoCommit(false);try(PreparedStatement p=c.prepareStatement("DELETE FROM sales WHERE id=?")){for(String id:ids){p.setString(1,id);p.addBatch();}p.executeBatch();}c.commit();}catch(SQLException e){throw failure(e);}}
     private static SaleLine line(ResultSet r)throws SQLException{return new SaleLine(r.getString(1),r.getString(2),new BigDecimal(r.getString(3)),r.getInt(4));}

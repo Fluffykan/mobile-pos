@@ -28,7 +28,7 @@ public final class PosApplication extends Application {
         stage=primaryStage;
         try { Path dir=Path.of(System.getProperty("user.home"),".warehouse-sale-pos");Files.createDirectories(dir);repository=new PosRepository(dir.resolve("pos.db"));statistics=new SalesStatistics(repository);service=new SaleService(repository,catalog); }
         catch(Exception e){alert("Database error",e.getMessage());return;}
-        checkoutTab=checkoutTab();tabPane=new TabPane(checkoutTab,stashTab(),historyTab(),statsTab());tabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        checkoutTab=checkoutTab();tabPane=new TabPane(checkoutTab,stashTab(),historyTab(),statsTab(),settingsTab());tabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         Scene scene=new Scene(tabPane,1050,700);stage.setTitle("Warehouse Sale POS");stage.setScene(scene);stage.show();refresh();
     }
     private Tab checkoutTab(){
@@ -321,7 +321,37 @@ public final class PosApplication extends Application {
     }
     private static String summaryPeriodDate(LocalDate date){return date==null?"all dates":date.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));}
     private void chooseCsv(){FileChooser fc=new FileChooser();fc.setTitle("Select product CSV");fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV files","*.csv"));java.io.File f=fc.showOpenDialog(stage);if(f==null)return;try{CatalogLoadResult result=new CsvCatalogLoader().load(f.toPath());if(!result.usable()){alert("CSV has no usable products",String.join("\n",result.diagnostics()));return;}catalog=result.products();source=f.toPath();service=new SaleService(repository,catalog);catalogStatus.setText("Loaded "+source+" · "+catalog.size()+" products");String d=result.diagnostics().isEmpty()?"No row issues":String.join("\n",result.diagnostics());message.setText("Catalog loaded. "+d);refresh();focusScanner();}catch(IOException ex){alert("Could not load CSV",ex.getMessage());}}
-    private void completeSale(){try{if(catalog.isEmpty()){message.setText("Load a usable product CSV before completing a sale.");return;}if(service.lines().isEmpty()){alert("Empty sale","Scan at least one item before completing.");return;}if(!confirm("Complete sale?","Close this transaction?"))return;try{CompletedSale sale=service.complete();message.setText("Sale saved. "+sale.id());refresh();if(confirm("Sale completed","Print receipt now?"))printText(ReceiptFormatter.receipt(sale));}catch(Exception ex){alert("Sale was not completed",ex.getMessage());}}finally{focusScanner();}}
+    private Tab settingsTab(){
+        Tab tab=new Tab("Settings");
+        VBox page=new VBox(12);page.setPadding(new Insets(16));
+        Label heading=new Label("Payment methods");heading.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
+        Label guidance=new Label("Choose which payment methods are available when completing a sale.");
+        ListView<String> methods=new ListView<>();methods.setPrefHeight(220);
+        TextField name=new TextField();name.setPromptText("New payment method");name.setPrefWidth(260);
+        Button add=new Button("Add");
+        Runnable reload=()->methods.getItems().setAll(repository.listPaymentMethods());
+        add.setOnAction(e->{try{repository.addPaymentMethod(name.getText());name.clear();reload.run();}catch(Exception ex){error("Cannot add payment method",ex.getMessage());}});
+        name.setOnAction(e->add.fire());
+        Button remove=new Button("Remove selected");
+        remove.disableProperty().bind(methods.getSelectionModel().selectedItemProperty().isNull());
+        remove.setOnAction(e->{String selected=methods.getSelectionModel().getSelectedItem();if(selected==null)return;
+            try{repository.deletePaymentMethod(selected);reload.run();}catch(Exception ex){error("Cannot remove payment method",ex.getMessage());}});
+        page.getChildren().addAll(heading,guidance,methods,new HBox(8,name,add,remove));
+        tab.setContent(page);tab.setOnSelectionChanged(e->{if(tab.isSelected())reload.run();});reload.run();return tab;
+    }
+    private Optional<String> selectPaymentMethod(){
+        List<String> available=repository.listPaymentMethods();
+        if(available.isEmpty()){error("No payment methods","Add a payment method in Settings before completing a sale.");return Optional.empty();}
+        ComboBox<String> choice=new ComboBox<>(FXCollections.observableArrayList(available));
+        choice.setPromptText("Select payment method");choice.setMaxWidth(Double.MAX_VALUE);
+        Alert prompt=new Alert(Alert.AlertType.CONFIRMATION);prompt.setTitle("Payment method");prompt.setHeaderText("Select the payment method used");
+        prompt.getButtonTypes().setAll(ButtonType.OK,ButtonType.CANCEL);
+        prompt.getDialogPane().setContent(choice);
+        Button proceed=(Button)prompt.getDialogPane().lookupButton(ButtonType.OK);
+        proceed.disableProperty().bind(choice.valueProperty().isNull());
+        return prompt.showAndWait().orElse(ButtonType.CANCEL)==ButtonType.OK?Optional.of(choice.getValue()):Optional.empty();
+    }
+    private void completeSale(){try{if(catalog.isEmpty()){message.setText("Load a usable product CSV before completing a sale.");return;}if(service.lines().isEmpty()){alert("Empty sale","Scan at least one item before completing.");return;}Optional<String> payment=selectPaymentMethod();if(payment.isEmpty())return;if(!confirm("Complete sale?","Payment method: "+payment.get()+"\n\nClose this transaction?"))return;try{CompletedSale sale=service.complete(payment.get());message.setText("Sale saved. "+sale.id());refresh();if(confirm("Sale completed","Print receipt now?"))printText(ReceiptFormatter.receipt(sale));}catch(Exception ex){alert("Sale was not completed",ex.getMessage());}}finally{focusScanner();}}
     private void printText(String content){try{PrinterJob job=PrinterJob.createPrinterJob();if(job==null){alert("Printing unavailable","No local printer is available.");return;}if(!job.showPrintDialog(stage)){alert("Print cancelled","The sale data is unchanged.");return;}PageLayout layout=job.getJobSettings().getPageLayout();Font font=Font.font("Monospaced",9);List<String> lines=wrapAtWidth(content,font,Math.max(1,layout.getPrintableWidth()-16));double lineHeight=new Text("Ag").getLayoutBounds().getHeight()+2;int linesPerPage=Math.max(1,(int)((layout.getPrintableHeight()-lineHeight)/lineHeight));for(int start=0;start<lines.size();start+=linesPerPage){int end=Math.min(lines.size(),start+linesPerPage);Text node=new Text(String.join("\n",lines.subList(start,end)));node.setFont(font);node.setX(8);node.setY(font.getSize());if(!job.printPage(layout,new Group(node))){job.cancelJob();alert("Print failed","The printer rejected a page. The saved data is unchanged.");return;}}if(!job.endJob()){job.cancelJob();alert("Print failed","The printer could not finish the job. The saved data is unchanged.");return;}alert("Printing", "Sent to printer queue.");}catch(Exception e){alert("Print failed",e.getMessage());}}
     private static List<String> wrapAtWidth(String text,Font font,double maxWidth){List<String> wrapped=new ArrayList<>();for(String paragraph:text.split("\\R",-1)){if(paragraph.isEmpty()){wrapped.add("");continue;}String line="";for(int i=0;i<paragraph.length();i++){String next=line+paragraph.charAt(i);if(!line.isEmpty()&&measuredWidth(next,font)>maxWidth){wrapped.add(line);line="";}line+=paragraph.charAt(i);}wrapped.add(line);}return wrapped;}
     private static double measuredWidth(String value,Font font){Text text=new Text(value);text.setFont(font);return text.getLayoutBounds().getWidth();}

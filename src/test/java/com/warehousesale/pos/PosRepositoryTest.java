@@ -164,4 +164,38 @@ class PosRepositoryTest {
         assertEquals(List.of(survivor.id()), repo.listSales().stream().map(CompletedSale::id).toList());
         assertEquals(List.of(line("C", "Survivor", "3.00", 1)), repo.getSale(survivor.id()).orElseThrow().lines());
     }
+
+    @Test // POS-PAY-001, POS-HIST-001
+    void paymentMethodsPersistAndHistoricalSaleKeepsRemovedMethod() {
+        Path db=directory.resolve("payments.db");
+        PosRepository repo=new PosRepository(db);
+        assertEquals(List.of("Cash", "Credit/Debit Card", "Paynow QR", "NETS"),repo.listPaymentMethods());
+        assertThrows(IllegalArgumentException.class,()->repo.addPaymentMethod(" cash "));
+        assertThrows(IllegalArgumentException.class,()->repo.addPaymentMethod(" "));
+        repo.addPaymentMethod("Bank transfer");
+        CompletedSale sale=repo.complete(List.of(line("A","Apple","1.00",1)),"Bank transfer");
+        repo.deletePaymentMethod("Bank transfer");
+        PosRepository restarted=new PosRepository(db);
+        assertFalse(restarted.listPaymentMethods().contains("Bank transfer"));
+        assertEquals("Bank transfer",restarted.getSale(sale.id()).orElseThrow().paymentMethod());
+        assertTrue(ReceiptFormatter.receipt(restarted.getSale(sale.id()).orElseThrow()).contains("Payment: Bank transfer"));
+        assertThrows(IllegalArgumentException.class,()->restarted.complete(List.of(line("B","Banana","2.00",1)),"Bank transfer"));
+        restarted.deletePaymentMethod("Cash");restarted.deletePaymentMethod("Credit/Debit Card");restarted.deletePaymentMethod("Paynow QR");
+        assertThrows(IllegalStateException.class,()->restarted.deletePaymentMethod("NETS"));
+        assertEquals(List.of("NETS"),new PosRepository(db).listPaymentMethods());
+    }
+
+    @Test // POS-PAY-001, existing database migration
+    void addsPaymentColumnToExistingSales() throws Exception {
+        Path db=directory.resolve("legacy-payments.db");
+        try(java.sql.Connection c=java.sql.DriverManager.getConnection("jdbc:sqlite:"+db.toAbsolutePath());
+            java.sql.Statement s=c.createStatement()) {
+            s.execute("CREATE TABLE sales(id TEXT PRIMARY KEY,completed_at TEXT NOT NULL,subtotal TEXT NOT NULL,gst TEXT NOT NULL,total TEXT NOT NULL)");
+            s.execute("INSERT INTO sales VALUES('legacy','2026-12-01T12:00:00','1.00','0.09','1.09')");
+        }
+        PosRepository repo=new PosRepository(db);
+        assertEquals("Unknown",repo.getSale("legacy").orElseThrow().paymentMethod());
+        assertEquals(4,repo.listPaymentMethods().size());
+        assertEquals("Unknown",new PosRepository(db).getSale("legacy").orElseThrow().paymentMethod());
+    }
 }

@@ -51,8 +51,9 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 ### 4. Completing or cancelling a transaction
 
 - The cashier can cancel the current transaction, clearing its items when the customer does not proceed with the purchase.
-- The cashier can close a transaction after a simple confirmation prompt. The application records its details, including the items sold and revenue earned, in a local database.
-- The application generates a compact, 32-character-wide sales receipt. Its header contains only the receipt number and transaction date and time in `dd/MM/yyyy HH:mm:ss` format, on one line. Each item shows its name, then quantity × unit price and a right-aligned line total. Right-aligned subtotal before tax, GST, and final total follow. The receipt has no store-name heading or thank-you message. The cashier can print it.
+- Before closing a transaction, the cashier selects a payment method. The confirmation displays it, and the application saves it with the sale details.
+- Settings manages payment methods. New databases start with Cash, Credit/Debit Card, Paynow QR, and NETS. Names must be unique regardless of case, and at least one method must remain.
+- The application generates a compact, 32-character-wide sales receipt. Its header contains only the receipt number and transaction date and time in `dd/MM/yyyy HH:mm:ss` format, on one line. Each item shows its name, then quantity × unit price and a right-aligned line total. Right-aligned subtotal before tax, GST, final total, and the saved payment method follow. The receipt has no store-name heading or thank-you message. The cashier can print it.
 
 ### 5. Transaction history
 
@@ -101,17 +102,18 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 ### 4. Cancel or complete a sale
 
 - Provide a cancel action that clears the active transaction without recording a completed sale.
-- Ask the cashier whether to close the transaction, without a separate receipt or transaction review step.
-- When confirmed, record one completed transaction in SQLite with its items, quantities, unit prices, subtotal, GST, total payable, and completion time. Preserve the item details used at the time of sale even if the source file changes later.
+- Ask the cashier to select a configured payment method, then ask whether to close the transaction while displaying that method, without a separate receipt or transaction review step.
+- When confirmed, record one completed transaction in SQLite with its items, quantities, unit prices, subtotal, GST, total payable, payment method, and completion time. Preserve the item and payment details used at the time of sale even if the source file or payment settings change later.
 - Clear the active transaction after successful completion. A printing failure must not create a duplicate completed sale; the cashier can print the saved receipt again from history.
 - Apart from the items and costs of the transaction, it should also record the date and time at which the transaction was made.
+- Provide a Settings subpage for adding and removing payment methods. Reject blank or case-insensitive duplicate names and prevent removal of the last method. Keep saved payment methods on historical sales after settings changes.
 
 ### 5. View and correct transaction history
 
 - Show completed transactions in a split view with the list on the left and the selected sale's receipt on the right.
 - Search by receipt number and filter by an inclusive start and end date; allow either date to be empty. A Clear dates button resets both date fields while retaining the receipt-number search. Keep checkbox selections while filters change. Clicking a row previews its receipt independently of checkbox selection.
 - Put a checkbox at the left of each history entry. Print receipt requires exactly one checked sale and reports an error for zero or multiple checked sales. Delete selected removes all checked sales, including those hidden by filters; also provide per-entry `×` deletion and Delete all. Confirm every deletion before changing history and statistics.
-- Generate and print the compact sales receipt for a newly completed transaction or any selected past transaction. Show each item's name, quantity × unit price, and right-aligned line total, then the subtotal before GST, 9% GST, and the final total (subtotal plus GST). The header shows only a short receipt number and the transaction date and time on one line, without a store-name heading or thank-you message. Use the same header layout with a stash number for stash previews.
+- Generate and print the compact sales receipt for a newly completed transaction or any selected past transaction. Show each item's name, quantity × unit price, and right-aligned line total, then the subtotal before GST, 9% GST, final total (subtotal plus GST), and saved payment method. The header shows only a short receipt number and the transaction date and time on one line, without a store-name heading or thank-you message. Use the same header layout with a stash number for stash previews.
 - Remove deleted transactions' contribution from sales statistics and the cumulative sales summary.
 
 ### 6. Review sales statistics

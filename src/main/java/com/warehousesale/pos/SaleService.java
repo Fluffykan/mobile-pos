@@ -11,6 +11,6 @@ public final class SaleService {
     public synchronized List<SaleLine> lines(){return List.copyOf(lines);} public synchronized SaleTotals totals(){return SaleTotals.from(lines);}
     public synchronized void cancel(){repository.cancelActive();lines.clear();}
     public synchronized String stash(){String id=repository.stashActive();lines.clear();return id;}
-    public synchronized CompletedSale complete(){CompletedSale sale=repository.complete(lines);lines.clear();return sale;}
+    public synchronized CompletedSale complete(String paymentMethod){CompletedSale sale=repository.complete(lines,paymentMethod);lines.clear();return sale;}
     private void persist(List<SaleLine> next){repository.saveActive(next);lines=next;}
 }

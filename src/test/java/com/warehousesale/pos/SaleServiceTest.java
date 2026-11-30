@@ -75,8 +75,22 @@ class SaleServiceTest {
         assertTrue(checkout.lines().isEmpty());
         assertTrue(new PosRepository(db).loadActive().isEmpty());
         assertTrue(repo.listSales().isEmpty());
-        assertThrows(IllegalArgumentException.class, checkout::complete);
+        assertThrows(IllegalArgumentException.class, () -> checkout.complete("Cash"));
         assertTrue(repo.listSales().isEmpty());
+    }
+
+    @Test // POS-HIST-001, POS-PAY-001
+    void completionRequiresAvailablePaymentMethodAndSavesChoice() {
+        PosRepository repo = new PosRepository(directory.resolve("payment-choice.db"));
+        SaleService checkout = service(repo);
+        checkout.scan("A2");
+        assertThrows(IllegalArgumentException.class, () -> checkout.complete("Unavailable"));
+        assertEquals(1, checkout.lines().size());
+        assertEquals(1, repo.loadActive().size());
+        CompletedSale sale = checkout.complete("NETS");
+        assertEquals("NETS", sale.paymentMethod());
+        assertEquals("NETS", repo.getSale(sale.id()).orElseThrow().paymentMethod());
+        assertTrue(checkout.lines().isEmpty());
     }
 
     @Test // POS-CAT-002, POS-SALE-004

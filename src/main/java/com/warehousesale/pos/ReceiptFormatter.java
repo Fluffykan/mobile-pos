@@ -16,11 +16,11 @@ public final class ReceiptFormatter {
 
     public static String receipt(CompletedSale sale) {
         return formatTransaction("Receipt", sale.id(), sale.completedAt(), sale.lines(),
-                new SaleTotals(sale.subtotal(), sale.gst(), sale.total()));
+                new SaleTotals(sale.subtotal(), sale.gst(), sale.total()), sale.paymentMethod());
     }
 
     public static String stashPreview(StashRecord stash, List<SaleLine> lines) {
-        return formatTransaction("Stash", stash.id(), stash.createdAt(), lines, SaleTotals.from(lines));
+        return formatTransaction("Stash", stash.id(), stash.createdAt(), lines, SaleTotals.from(lines), null);
     }
 
     static String formatDateTime(LocalDateTime date) {
@@ -28,7 +28,7 @@ public final class ReceiptFormatter {
     }
 
     private static String formatTransaction(String label, String id, LocalDateTime date,
-                                            List<SaleLine> lines, SaleTotals totals) {
+                                            List<SaleLine> lines, SaleTotals totals, String paymentMethod) {
         StringBuilder out = new StringBuilder();
         String reference = id.substring(0, Math.min(8, id.length())).toUpperCase(Locale.ROOT);
         String number = (label.equals("Stash") ? "S#" : "R#") + reference;
@@ -49,8 +49,20 @@ public final class ReceiptFormatter {
         appendAmount(out, "GST (9%)", currency(totals.gst()));
         out.append(RULE).append('\n');
         appendAmount(out, "TOTAL", currency(totals.total()));
+        if (paymentMethod != null) appendPaymentMethod(out, paymentMethod);
         out.append(RULE).append('\n');
         return out.toString();
+    }
+
+    private static void appendPaymentMethod(StringBuilder out, String method) {
+        String label = "Payment: " + method;
+        while (label.length() > RECEIPT_WIDTH) {
+            int end = label.lastIndexOf(' ', RECEIPT_WIDTH);
+            if (end <= 0) end = RECEIPT_WIDTH;
+            out.append(label, 0, end).append('\n');
+            label = label.substring(end).stripLeading();
+        }
+        out.append(label).append('\n');
     }
 
     private static void appendName(StringBuilder out, String name) {

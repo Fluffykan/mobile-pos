@@ -69,7 +69,8 @@ class ReceiptFormatterTest {
 
         String preview = ReceiptFormatter.stashPreview(stash, List.of(line));
         String receipt = ReceiptFormatter.receipt(sale);
-        assertEquals(receipt.replace("R#12345678", "S#12345678"), preview);
+        assertEquals(receipt.replace("R#12345678", "S#12345678").replace("Payment: Cash\n", ""), preview);
+        assertTrue(receipt.contains("Payment: Cash"));
         assertEquals("S#12345678   01/12/2026 02:55:00", preview.split("\\R")[1]);
         assertTrue(preview.contains("  2 x $2.25"));
         assertTrue(preview.contains("GST (9%)"));
