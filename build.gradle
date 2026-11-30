@@ -1,0 +1,113 @@
+plugins {
+    id 'application'
+}
+
+group = 'com.warehousesale'
+version = '1.0.0'
+
+repositories {
+    mavenCentral()
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+application {
+    mainClass = 'com.warehousesale.pos.PosLauncher'
+}
+
+dependencies {
+    implementation 'org.openjfx:javafx-base:21.0.2:win'
+    implementation 'org.openjfx:javafx-graphics:21.0.2:win'
+    implementation 'org.openjfx:javafx-controls:21.0.2:win'
+    implementation 'org.xerial:sqlite-jdbc:3.53.4.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.14.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
+
+def runtimeDir = layout.buildDirectory.dir('runtime')
+def packageInputDir = layout.buildDirectory.dir('package-input')
+
+tasks.register('runtimeImage', Exec) {
+    group = 'distribution'
+    description = 'Creates a compact Java runtime for the desktop application.'
+    def image = runtimeDir.get().asFile
+    inputs.property('javaVersion', System.getProperty('java.version'))
+    outputs.dir(image)
+    doFirst {
+        delete image
+        executable = "${javaToolchains.launcherFor(java.toolchain).get().metadata.installationPath}/bin/jlink"
+        args '--add-modules', 'java.base,java.desktop,java.logging,java.naming,java.sql,java.xml,jdk.unsupported',
+             '--strip-debug', '--no-header-files', '--no-man-pages', '--compress', 'zip-6',
+             '--output', image.absolutePath
+    }
+}
+
+tasks.register('preparePackage', Copy) {
+    group = 'distribution'
+    description = 'Collects the application and runtime libraries for jpackage.'
+    dependsOn tasks.named('jar')
+    from(tasks.named('jar'))
+    from(configurations.runtimeClasspath)
+    into packageInputDir
+}
+
+tasks.register('packageApp', Exec) {
+    group = 'distribution'
+    description = 'Creates an offline, self-contained app image with jpackage.'
+    dependsOn tasks.named('runtimeImage'), tasks.named('preparePackage')
+    def output = layout.buildDirectory.dir('package').get().asFile
+    doFirst {
+        delete output
+        output.mkdirs()
+        executable = "${javaToolchains.launcherFor(java.toolchain).get().metadata.installationPath}/bin/jpackage"
+        args '--type', 'app-image', '--name', 'WarehouseSalePOS',
+             '--app-version', project.version.toString(),
+             '--input', packageInputDir.get().asFile.absolutePath,
+             '--main-jar', tasks.named('jar').get().archiveFileName.get(),
+             '--main-class', application.mainClass.get(),
+             '--runtime-image', runtimeDir.get().asFile.absolutePath,
+             '--dest', output.absolutePath
+    }
+}
+
+tasks.register('packagePortableZip', Zip) {
+    group = 'distribution'
+    description = 'Creates a portable offline ZIP with the application and bundled runtime.'
+    dependsOn tasks.named('packageApp')
+    from(layout.buildDirectory.dir('package/WarehouseSalePOS')) {
+        into 'WarehouseSalePOS'
+    }
+    archiveFileName = "WarehouseSalePOS-${project.version}-windows.zip"
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+}
+
+tasks.register('packageInstaller', Exec) {
+    group = 'distribution'
+    description = 'Creates a native offline installer with jpackage.'
+    dependsOn tasks.named('runtimeImage'), tasks.named('preparePackage')
+    def output = layout.buildDirectory.dir('installer').get().asFile
+    doFirst {
+        delete output
+        output.mkdirs()
+        def localWix = file('.local-tools/wix314')
+        if (localWix.isDirectory()) {
+            environment 'PATH', localWix.absolutePath + File.pathSeparator + System.getenv('PATH')
+        }
+        executable = "${javaToolchains.launcherFor(java.toolchain).get().metadata.installationPath}/bin/jpackage"
+        args '--type', 'exe', '--name', 'WarehouseSalePOS',
+             '--app-version', project.version.toString(),
+             '--input', packageInputDir.get().asFile.absolutePath,
+             '--main-jar', tasks.named('jar').get().archiveFileName.get(),
+             '--main-class', application.mainClass.get(),
+             '--runtime-image', runtimeDir.get().asFile.absolutePath,
+             '--dest', output.absolutePath
+    }
+}

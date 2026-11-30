@@ -1,0 +1,127 @@
+package com.warehousesale.pos;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Contract: POS-SALE-005/006, POS-STASH-001/002/003, POS-HIST-001/002/003/006. */
+class PosRepositoryTest {
+    @TempDir Path directory;
+
+    private static SaleLine line(String barcode, String name, String price, int quantity) {
+        return new SaleLine(barcode, name, new BigDecimal(price), quantity);
+    }
+
+    @Test // POS-SALE-005, POS-HIST-003
+    void recoversActiveAndHistoryFromDatabaseWithoutCatalog() {
+        Path db = directory.resolve("recovery.db");
+        PosRepository first = new PosRepository(db);
+        SaleLine oldCatalogItem = line("030985021004", "Old catalog name", "2.25", 3);
+        first.saveActive(List.of(oldCatalogItem));
+
+        PosRepository afterRestart = new PosRepository(db);
+        assertEquals(List.of(oldCatalogItem), afterRestart.loadActive());
+        assertEquals(new BigDecimal("7.36"), SaleTotals.from(afterRestart.loadActive()).total());
+
+        CompletedSale completed = afterRestart.complete(afterRestart.loadActive());
+        assertTrue(afterRestart.loadActive().isEmpty());
+        PosRepository anotherRestart = new PosRepository(db);
+        CompletedSale saved = anotherRestart.getSale(completed.id()).orElseThrow();
+        assertEquals(List.of(oldCatalogItem), saved.lines());
+        assertEquals(new BigDecimal("6.75"), saved.subtotal());
+        assertEquals(new BigDecimal("0.61"), saved.gst());
+        assertEquals(new BigDecimal("7.36"), saved.total());
+        assertEquals(completed.completedAt(), saved.completedAt());
+    }
+
+    @Test // POS-SALE-005, POS-HIST-002
+    void failedActiveRewriteDoesNotErasePreviouslySavedSale() {
+        Path db = directory.resolve("atomic.db");
+        PosRepository repo = new PosRepository(db);
+        SaleLine original = line("A", "Original", "1.00", 2);
+        repo.saveActive(List.of(original));
+
+        assertThrows(RuntimeException.class, () -> repo.saveActive(List.of(
+                line("B", "New", "2.00", 1), line("B", "Duplicate", "3.00", 1))));
+
+        assertEquals(List.of(original), new PosRepository(db).loadActive(),
+                "An interrupted or failed rewrite must not leave a partial active sale");
+    }
+
+    @Test // POS-STASH-001, POS-STASH-002, POS-STASH-003
+    void stashSurvivesRestartAndResumeMovesItBackToActive() {
+        Path db = directory.resolve("stash.db");
+        PosRepository repo = new PosRepository(db);
+        SaleLine first = line("A", "Small one", "0.03", 1);
+        SaleLine second = line("B", "Small two", "0.03", 1);
+        repo.saveActive(List.of(first, second));
+        String id = repo.stashActive();
+        assertTrue(repo.loadActive().isEmpty());
+        assertEquals(0, repo.listSales().size());
+
+        PosRepository restarted = new PosRepository(db);
+        assertEquals(1, restarted.listStashes().size());
+        StashRecord stash = restarted.listStashes().get(0);
+        assertEquals(id, stash.id());
+        assertNotNull(stash.createdAt());
+        assertEquals(2, stash.itemCount());
+        assertEquals(new BigDecimal("0.07"), stash.total(), "Stash total follows sale GST rounding");
+
+        restarted.resumeStash(id);
+        assertEquals(List.of(first, second), restarted.loadActive());
+        assertTrue(restarted.listStashes().isEmpty());
+        assertTrue(restarted.listSales().isEmpty());
+    }
+
+    @Test // POS-STASH-003, POS-SALE-006
+    void resumeCannotOverwriteActiveAndDeletingStashLeavesActiveAndHistoryAlone() {
+        Path db = directory.resolve("resume.db");
+        PosRepository repo = new PosRepository(db);
+        SaleLine stashedLine = line("S", "Stashed", "2.00", 1);
+        SaleLine activeLine = line("A", "Active", "3.00", 2);
+        repo.saveActive(List.of(stashedLine));
+        String id = repo.stashActive();
+        repo.saveActive(List.of(activeLine));
+
+        assertThrows(IllegalStateException.class, () -> repo.resumeStash(id));
+        assertEquals(List.of(activeLine), repo.loadActive());
+        assertEquals(1, repo.listStashes().size());
+        repo.deleteStash(id);
+        assertTrue(repo.listStashes().isEmpty());
+        assertEquals(List.of(activeLine), repo.loadActive());
+        assertTrue(repo.listSales().isEmpty());
+
+        repo.cancelActive();
+        assertTrue(new PosRepository(db).loadActive().isEmpty());
+        assertTrue(repo.listSales().isEmpty());
+    }
+
+    @Test // POS-HIST-001, POS-HIST-002, POS-HIST-003, POS-HIST-006
+    void completionStoresOneSnapshotClearsActiveAndDeletionRemovesOnlySelectedSale() {
+        Path db = directory.resolve("history.db");
+        PosRepository repo = new PosRepository(db);
+        assertThrows(IllegalArgumentException.class, () -> repo.complete(List.of()));
+        assertTrue(repo.listSales().isEmpty());
+
+        SaleLine sold = line("001A", "Original name", "3.50", 2);
+        repo.saveActive(List.of(sold));
+        CompletedSale first = repo.complete(repo.loadActive());
+        assertEquals(1, repo.listSales().size());
+        assertTrue(repo.loadActive().isEmpty());
+        assertEquals(List.of(sold), repo.getSale(first.id()).orElseThrow().lines());
+
+        repo.saveActive(List.of(line("001A", "Changed catalog name", "9.00", 1)));
+        CompletedSale second = repo.complete(repo.loadActive());
+        assertEquals(2, new PosRepository(db).listSales().size());
+        assertEquals(List.of(sold), repo.getSale(first.id()).orElseThrow().lines(),
+                "A later catalog or sale edit cannot rewrite historical item details");
+
+        repo.deleteSale(second.id());
+        assertTrue(repo.getSale(second.id()).isEmpty());
+        assertEquals(List.of(first.id()), repo.listSales().stream().map(CompletedSale::id).toList());
+    }
+}

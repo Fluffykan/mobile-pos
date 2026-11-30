@@ -1,0 +1,61 @@
+package com.warehousesale.pos;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Contract: POS-HIST-004, POS-STAT-004. */
+class ReceiptFormatterTest {
+    @TempDir Path directory;
+
+    @Test // POS-HIST-004, POS-HIST-003
+    void reprintedReceiptUsesSavedLinesAndTotals() {
+        Path db = directory.resolve("receipts.db");
+        PosRepository repo = new PosRepository(db,
+                Clock.fixed(Instant.parse("2026-02-04T11:30:00Z"), ZoneId.systemDefault()));
+        SaleLine sold = new SaleLine("0007A", "Item, deluxe", new BigDecimal("2.25"), 2);
+        repo.saveActive(List.of(sold));
+        CompletedSale completed = repo.complete(repo.loadActive());
+        String firstPrint = ReceiptFormatter.receipt(completed);
+
+        repo.saveActive(List.of(new SaleLine("0007A", "Renamed", new BigDecimal("99.00"), 1)));
+        String reprint = ReceiptFormatter.receipt(new PosRepository(db).getSale(completed.id()).orElseThrow());
+        assertEquals(firstPrint, reprint);
+        assertTrue(reprint.contains(completed.id()));
+        assertTrue(reprint.contains(completed.completedAt().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))));
+        assertTrue(reprint.contains("Item, deluxe"));
+        assertTrue(reprint.contains("2.25 x 2 = 4.50"));
+        assertTrue(reprint.contains("Subtotal") && reprint.contains("4.50"));
+        assertTrue(reprint.contains("GST (9%)") && reprint.contains("0.41"));
+        assertTrue(reprint.contains("TOTAL") && reprint.contains("4.91"));
+        assertFalse(reprint.contains("Renamed"));
+        assertFalse(reprint.contains("99.00"));
+    }
+
+    @Test // POS-STAT-004
+    void cumulativeReportContainsGenerationTimeSalesTotalsAndQuantities() {
+        PosRepository repo = new PosRepository(directory.resolve("summary.db"),
+                Clock.fixed(Instant.parse("2026-02-04T12:00:00Z"), ZoneId.systemDefault()));
+        repo.complete(List.of(new SaleLine("A", "Apple", new BigDecimal("1.00"), 2)));
+        SalesStatistics stats = new SalesStatistics(repo,
+                Clock.fixed(Instant.parse("2026-02-05T12:00:00Z"), ZoneId.systemDefault()));
+        SalesSummary summary = stats.summary();
+        String report = ReceiptFormatter.summary(summary);
+
+        assertTrue(report.contains("CUMULATIVE SALES SUMMARY"));
+        assertTrue(report.contains(summary.generatedAt().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))));
+        assertTrue(report.contains("Transactions: 1"));
+        assertTrue(report.contains("Subtotal: 2.00"));
+        assertTrue(report.contains("GST: 0.18"));
+        assertTrue(report.contains("Total: 2.18"));
+        assertTrue(report.contains("A") && report.contains("Apple") && report.contains("qty 2"));
+    }
+}
