@@ -63,6 +63,9 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 
 ### 6. Sales statistics
 
+- The summary page shows completed-sale statistics for an inclusive date range. Either date may be empty; Today selects today's date at both ends, and All transactions clears both dates.
+- Show an item sales table with product name, quantity, and revenue before GST. The table can be sorted by each of these columns. Beneath the final item row, align total revenue before GST with the revenue column, then show total GST collected and total amount collected on the next two rows.
+- Print the sales summary for the currently selected period after a confirmation that names its date range. Format the report like a sales receipt, with 32-character rows, separators, item details, and aligned totals.
 - The cashier can see the total sales amount both before and after GST, as well as the number of transactions.
 - The cashier can see the total quantity sold for each item across transactions.
 - The cashier can see average sales by day and total sales within a selected date range.
@@ -113,14 +116,14 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 
 ### 6. Review sales statistics
 
-- Show the number of completed transactions and total sales before GST, GST collected, and total sales including GST.
-- Show the total quantity sold for each item across completed transactions.
-- Provide date-range sales totals and average sales by day.
-- Rank items by quantity sold and separately by revenue generated before GST.
+- Show completed transaction count and the selected period's total revenue before GST, GST collected, and total amount collected below the item table in that order.
+- Allow either date to be empty. Today sets both dates to today; All transactions clears both dates.
+- Show an item table with product name, quantity sold, and revenue before GST for the selected period. Clicking a column header sorts by that column.
 - Calculate statistics from the remaining completed transactions so cancelled, unfinished, stashed, and deleted transactions are not counted.
 
 ### 7. Print a cumulative sales summary
 
-- Generate a summary of all completed sales recorded up to the time the report is created, rather than individual receipts combined into one printout.
-- Include the report's generation time, transaction count, total sales before GST, GST collected, and total sales including GST. Include per-item quantities sold so the summary reflects the sale activity represented in the statistics.
+- Generate a summary of completed sales in the selected inclusive date range up to the time the report is created, rather than individual receipts combined into one printout. Empty date fields include all dates on that side of the range.
+- Include the selected period, generation time, transaction count, total sales before GST, GST collected, and total sales including GST. Include per-item quantities and revenue. Use the receipt's compact layout, separators, and aligned monetary amounts.
+- Confirm the date range with the cashier before printing.
 - Let the cashier print the summary using a locally available printer, with no internet connection required.

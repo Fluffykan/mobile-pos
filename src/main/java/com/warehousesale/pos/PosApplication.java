@@ -246,8 +246,80 @@ public final class PosApplication extends Application {
     }
     private TextArea detailsArea(){TextArea area=new TextArea();area.setEditable(false);area.setWrapText(false);area.setStyle("-fx-font-family: 'Consolas'; -fx-font-size: 14px;");area.setPromptText("Select a transaction to view its details");return area;}
     private SplitPane splitPage(Node left,Node right){SplitPane pane=new SplitPane(left,right);pane.setDividerPositions(0.5);pane.setPadding(new Insets(12));return pane;}
-    private Tab statsTab(){Tab t=new Tab("Statistics");VBox box=new VBox(12);box.setPadding(new Insets(16));Label overall=new Label();DatePicker from=new DatePicker(LocalDate.now()),to=new DatePicker(LocalDate.now());Label range=new Label();Button calculate=new Button("Calculate range");calculate.setOnAction(e->{try{RangeStatistics r=statistics.forRange(from.getValue(),to.getValue());range.setText("Transactions: "+r.totals().transactionCount()+" · Subtotal: "+money(r.totals().subtotal())+" · GST: "+money(r.totals().gst())+" · Total: "+money(r.totals().total())+" · Average/day: "+money(r.averagePerDay()));}catch(Exception ex){range.setText(ex.getMessage());}});TextArea rankings=new TextArea();rankings.setEditable(false);Runnable reloadStats=()->updateStats(overall,rankings);t.setOnSelectionChanged(e->{if(t.isSelected())reloadStats.run();});Button summaryPrint=new Button("Print cumulative summary");summaryPrint.setOnAction(e->printText(ReceiptFormatter.summary(statistics.summary())));Button refresh=new Button("Refresh statistics");refresh.setOnAction(e->reloadStats.run());box.getChildren().addAll(refresh,overall,new HBox(8,new Label("From"),from,new Label("To"),to,calculate),range,new Label("Item rankings (quantity / pre-GST revenue)"),rankings,summaryPrint);VBox.setVgrow(rankings,Priority.ALWAYS);t.setContent(box);reloadStats.run();return t;}
-    private void updateStats(Label overall,TextArea rankings){StatsSnapshot s=statistics.overall();overall.setText("Completed transactions: "+s.transactionCount()+" · Subtotal: "+money(s.subtotal())+" · GST: "+money(s.gst())+" · Total: "+money(s.total()));StringBuilder b=new StringBuilder("By quantity\n");for(ItemRanking i:statistics.quantityRanking())b.append(i.barcode()).append("  ").append(i.name()).append("  qty ").append(i.quantity()).append("\n");b.append("\nBy revenue before GST\n");for(ItemRanking i:statistics.revenueRanking())b.append(i.barcode()).append("  ").append(i.name()).append("  ").append(money(i.revenue())).append("\n");rankings.setText(b.toString());}
+    private Tab statsTab(){
+        Tab tab=new Tab("Summary");
+        VBox box=new VBox(12);box.setPadding(new Insets(16));
+        DatePicker from=new DatePicker(),to=new DatePicker();
+        Label status=new Label();
+        status.setStyle("-fx-text-fill: #b00020;");
+        TableView<ItemRanking> items=new TableView<>();
+        TableColumn<ItemRanking,String> name=new TableColumn<>("Product name");
+        name.setCellValueFactory(v->new javafx.beans.property.SimpleStringProperty(v.getValue().name()));
+        name.setPrefWidth(360);
+        TableColumn<ItemRanking,Integer> quantity=new TableColumn<>("Quantity");
+        quantity.setCellValueFactory(v->new javafx.beans.property.SimpleObjectProperty<>(v.getValue().quantity()));
+        quantity.setPrefWidth(140);
+        TableColumn<ItemRanking,BigDecimal> revenue=new TableColumn<>("Revenue before GST");
+        revenue.setCellValueFactory(v->new javafx.beans.property.SimpleObjectProperty<>(v.getValue().revenue()));
+        revenue.setCellFactory(v->new TableCell<>(){
+            {setAlignment(Pos.CENTER_RIGHT);}
+            @Override protected void updateItem(BigDecimal value,boolean empty){super.updateItem(value,empty);setText(empty||value==null?null:money(value));}
+        });
+        revenue.setPrefWidth(190);
+        items.getColumns().addAll(name,quantity,revenue);
+        items.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        items.getSortOrder().add(revenue);revenue.setSortType(TableColumn.SortType.DESCENDING);
+        Label revenueTotal=new Label(),gstTotal=new Label(),collectedTotal=new Label();
+        VBox totals=new VBox(2,
+                summaryTotalRow("Total revenue before GST",revenueTotal,name,quantity,revenue),
+                summaryTotalRow("Total GST collected",gstTotal,name,quantity,revenue),
+                summaryTotalRow("Total amount collected",collectedTotal,name,quantity,revenue));
+        totals.setStyle("-fx-border-color: #cccccc transparent transparent transparent; -fx-padding: 8 0 0 0;");
+        Runnable reload=()->{
+            try{
+                SalesSummary summary=statistics.summary(from.getValue(),to.getValue());
+                StatsSnapshot amount=summary.totals();
+                revenueTotal.setText(money(amount.subtotal()));
+                gstTotal.setText(money(amount.gst()));
+                collectedTotal.setText(money(amount.total()));
+                status.setStyle("-fx-text-fill: #333333;");
+                status.setText("Transactions: "+amount.transactionCount());
+                items.getItems().setAll(summary.items());items.sort();
+            }catch(IllegalArgumentException ex){
+                revenueTotal.setText("");gstTotal.setText("");collectedTotal.setText("");items.getItems().clear();
+                status.setStyle("-fx-text-fill: #b00020;");status.setText(ex.getMessage());
+            }
+        };
+        from.valueProperty().addListener((obs,oldValue,newValue)->reload.run());
+        to.valueProperty().addListener((obs,oldValue,newValue)->reload.run());
+        Button today=new Button("Today");today.setOnAction(e->{LocalDate date=LocalDate.now();from.setValue(date);to.setValue(date);});
+        Button all=new Button("All transactions");all.setOnAction(e->{from.setValue(null);to.setValue(null);});
+        Button refresh=new Button("Refresh");refresh.setOnAction(e->reload.run());
+        Button print=new Button("Print sales summary");print.setOnAction(e->{
+            try{
+                SalesSummary summary=statistics.summary(from.getValue(),to.getValue());
+                String period=summary.from()==null&&summary.to()==null?"all transactions"
+                        :"from "+summaryPeriodDate(summary.from())+" to "+summaryPeriodDate(summary.to());
+                if(confirm("Print sales summary?","Print the sales summary for "+period+"?"))
+                    printText(ReceiptFormatter.summary(summary));
+            }catch(IllegalArgumentException ex){error("Invalid date range",ex.getMessage());}
+        });
+        HBox dates=new HBox(8,new Label("From"),from,new Label("To"),to,today,all,refresh);
+        dates.setAlignment(Pos.CENTER_LEFT);
+        box.getChildren().addAll(dates,status,new Label("Item sales summary"),items,totals,print);
+        VBox.setVgrow(items,Priority.ALWAYS);
+        tab.setContent(box);tab.setOnSelectionChanged(e->{if(tab.isSelected())reload.run();});reload.run();return tab;
+    }
+    private HBox summaryTotalRow(String title,Label amount,TableColumn<?,?> name,
+                                 TableColumn<?,?> quantity,TableColumn<?,?> revenue){
+        Label label=new Label(title);
+        label.prefWidthProperty().bind(name.widthProperty().add(quantity.widthProperty()));
+        label.setAlignment(Pos.CENTER_RIGHT);
+        amount.prefWidthProperty().bind(revenue.widthProperty());
+        amount.setAlignment(Pos.CENTER_RIGHT);
+        return new HBox(label,amount);
+    }
+    private static String summaryPeriodDate(LocalDate date){return date==null?"all dates":date.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));}
     private void chooseCsv(){FileChooser fc=new FileChooser();fc.setTitle("Select product CSV");fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV files","*.csv"));java.io.File f=fc.showOpenDialog(stage);if(f==null)return;try{CatalogLoadResult result=new CsvCatalogLoader().load(f.toPath());if(!result.usable()){alert("CSV has no usable products",String.join("\n",result.diagnostics()));return;}catalog=result.products();source=f.toPath();service=new SaleService(repository,catalog);catalogStatus.setText("Loaded "+source+" · "+catalog.size()+" products");String d=result.diagnostics().isEmpty()?"No row issues":String.join("\n",result.diagnostics());message.setText("Catalog loaded. "+d);refresh();focusScanner();}catch(IOException ex){alert("Could not load CSV",ex.getMessage());}}
     private void completeSale(){try{if(catalog.isEmpty()){message.setText("Load a usable product CSV before completing a sale.");return;}if(service.lines().isEmpty()){alert("Empty sale","Scan at least one item before completing.");return;}if(!confirm("Complete sale?","Close this transaction?"))return;try{CompletedSale sale=service.complete();message.setText("Sale saved. "+sale.id());refresh();if(confirm("Sale completed","Print receipt now?"))printText(ReceiptFormatter.receipt(sale));}catch(Exception ex){alert("Sale was not completed",ex.getMessage());}}finally{focusScanner();}}
     private void printText(String content){try{PrinterJob job=PrinterJob.createPrinterJob();if(job==null){alert("Printing unavailable","No local printer is available.");return;}if(!job.showPrintDialog(stage)){alert("Print cancelled","The sale data is unchanged.");return;}PageLayout layout=job.getJobSettings().getPageLayout();Font font=Font.font("Monospaced",9);List<String> lines=wrapAtWidth(content,font,Math.max(1,layout.getPrintableWidth()-16));double lineHeight=new Text("Ag").getLayoutBounds().getHeight()+2;int linesPerPage=Math.max(1,(int)((layout.getPrintableHeight()-lineHeight)/lineHeight));for(int start=0;start<lines.size();start+=linesPerPage){int end=Math.min(lines.size(),start+linesPerPage);Text node=new Text(String.join("\n",lines.subList(start,end)));node.setFont(font);node.setX(8);node.setY(font.getSize());if(!job.printPage(layout,new Group(node))){job.cancelJob();alert("Print failed","The printer rejected a page. The saved data is unchanged.");return;}}if(!job.endJob()){job.cancelJob();alert("Print failed","The printer could not finish the job. The saved data is unchanged.");return;}alert("Printing", "Sent to printer queue.");}catch(Exception e){alert("Print failed",e.getMessage());}}

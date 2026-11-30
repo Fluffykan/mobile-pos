@@ -80,18 +80,24 @@ class ReceiptFormatterTest {
     void cumulativeReportContainsGenerationTimeSalesTotalsAndQuantities() {
         PosRepository repo = new PosRepository(directory.resolve("summary.db"),
                 Clock.fixed(Instant.parse("2026-02-04T12:00:00Z"), ZoneId.systemDefault()));
-        repo.complete(List.of(new SaleLine("A", "Apple", new BigDecimal("1.00"), 2)));
+        CompletedSale completed = repo.complete(List.of(new SaleLine("A", "Apple", new BigDecimal("1.00"), 2)));
         SalesStatistics stats = new SalesStatistics(repo,
                 Clock.fixed(Instant.parse("2026-02-05T12:00:00Z"), ZoneId.systemDefault()));
         SalesSummary summary = stats.summary();
         String report = ReceiptFormatter.summary(summary);
 
-        assertTrue(report.contains("CUMULATIVE SALES SUMMARY"));
+        assertTrue(report.contains("SALES SUMMARY"));
         assertTrue(report.contains(summary.generatedAt().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss"))));
-        assertTrue(report.contains("Transactions: 1"));
-        assertTrue(report.contains("Subtotal: 2.00"));
-        assertTrue(report.contains("GST: 0.18"));
-        assertTrue(report.contains("Total: 2.18"));
-        assertTrue(report.contains("A") && report.contains("Apple") && report.contains("qty 2"));
+        assertTrue(report.contains("From: All dates"));
+        assertTrue(report.contains("To:   All dates"));
+        assertTrue(report.contains("Transactions") && report.contains("1"));
+        assertTrue(report.contains("Subtotal") && report.contains("$2.00"));
+        assertTrue(report.contains("GST (9%)") && report.contains("$0.18"));
+        assertTrue(report.contains("TOTAL") && report.contains("$2.18"));
+        assertTrue(report.contains("Apple") && report.contains("qty 2") && report.contains("$2.00"));
+        for (String row : report.split("\\R")) assertTrue(row.length() <= 32, "Summary line too wide: " + row);
+        java.time.LocalDate saleDate = completed.completedAt().toLocalDate();
+        SalesSummary today = stats.summary(saleDate, saleDate);
+        assertTrue(ReceiptFormatter.summary(today).contains("From: " + saleDate.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))));
     }
 }

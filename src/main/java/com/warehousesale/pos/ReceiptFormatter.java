@@ -2,6 +2,7 @@ package com.warehousesale.pos;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
@@ -78,14 +79,29 @@ public final class ReceiptFormatter {
     }
 
     public static String summary(SalesSummary s) {
-        StringBuilder b = new StringBuilder("CUMULATIVE SALES SUMMARY\nGenerated ").append(formatDateTime(s.generatedAt()))
-                .append("\nTransactions: ").append(s.totals().transactionCount())
-                .append("\nSubtotal: ").append(m(s.totals().subtotal()))
-                .append("\nGST: ").append(m(s.totals().gst()))
-                .append("\nTotal: ").append(m(s.totals().total())).append("\n\nItems sold\n");
-        for (ItemRanking i : s.items()) b.append(i.barcode()).append("  ").append(i.name()).append("  qty ").append(i.quantity()).append("\n");
+        StringBuilder b = new StringBuilder(RULE).append('\n');
+        b.append("SALES SUMMARY").append('\n');
+        b.append("Generated ").append(formatDateTime(s.generatedAt())).append('\n');
+        b.append("From: ").append(periodDate(s.from())).append('\n');
+        b.append("To:   ").append(periodDate(s.to())).append('\n');
+        b.append(RULE).append('\n');
+        appendAmount(b,"Transactions",Integer.toString(s.totals().transactionCount()));
+        b.append("Items sold").append('\n');
+        for (ItemRanking i : s.items()) {
+            appendName(b,i.name());
+            appendAmount(b,"  qty "+i.quantity(),currency(i.revenue()));
+            b.append('\n');
+        }
+        b.append(RULE).append('\n');
+        appendAmount(b,"Subtotal",currency(s.totals().subtotal()));
+        appendAmount(b,"GST (9%)",currency(s.totals().gst()));
+        b.append(RULE).append('\n');
+        appendAmount(b,"TOTAL",currency(s.totals().total()));
+        b.append(RULE).append('\n');
         return b.toString();
     }
 
-    private static String m(BigDecimal n) { return n.setScale(2).toPlainString(); }
+    private static String periodDate(LocalDate date) {
+        return date == null ? "All dates" : date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+    }
 }

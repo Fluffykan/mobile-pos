@@ -88,5 +88,14 @@ class SalesStatisticsTest {
                 summary.generatedAt());
         assertEquals(overall, summary.totals());
         assertEquals(List.of("A", "B", "C"), summary.items().stream().map(ItemRanking::barcode).toList());
+        SalesSummary selected = stats.summary(jan3, jan3);
+        assertEquals(jan3, selected.from());
+        assertEquals(jan3, selected.to());
+        assertEquals(new BigDecimal("4.36"), selected.totals().total());
+        assertEquals(List.of("A", "C"), selected.items().stream().map(ItemRanking::barcode).sorted().toList());
+        assertEquals(0, stats.summary(jan1.plusDays(1), jan1.plusDays(1)).totals().transactionCount());
+        assertEquals(1, stats.summary(null, jan1).totals().transactionCount());
+        assertEquals(1, stats.summary(jan3, null).totals().transactionCount());
+        assertThrows(IllegalArgumentException.class, () -> stats.summary(jan3, jan1));
     }
 }
