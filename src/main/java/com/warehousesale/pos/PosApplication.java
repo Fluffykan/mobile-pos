@@ -8,6 +8,8 @@ import javafx.print.PrinterJob;
 import javafx.print.PageLayout;
 import javafx.scene.*;
 import javafx.scene.control.*;
+import javafx.scene.image.ImageView;
+import javafx.scene.image.WritableImage;
 import javafx.scene.layout.*;
 import javafx.scene.text.Text;
 import javafx.scene.text.Font;
@@ -207,6 +209,9 @@ public final class PosApplication extends Application {
         List<CompletedSale> allSales=new ArrayList<>();
         Set<String> checkedSales=new HashSet<>();
         TextArea details=detailsArea();
+        ImageView paynowImage=new ImageView();paynowImage.setFitWidth(190);paynowImage.setFitHeight(190);paynowImage.setPreserveRatio(true);
+        Label qrStatus=new Label();qrStatus.setWrapText(true);qrStatus.getStyleClass().add("muted-text");
+        VBox receiptContent=new VBox(8,details,qrStatus,paynowImage);VBox.setVgrow(details,Priority.ALWAYS);
         Label checkedCount=new Label();
         TextField search=new TextField();search.setPromptText("Search receipt number");
         DatePicker from=new DatePicker(),to=new DatePicker();
@@ -251,14 +256,18 @@ public final class PosApplication extends Application {
                 setGraphic(row);
             }
         });
-        list.getSelectionModel().selectedItemProperty().addListener((obs,oldSale,sale)->details.setText(sale==null?"":receipt(sale)));
+        list.getSelectionModel().selectedItemProperty().addListener((obs,oldSale,sale)->{
+            details.setText(sale==null?"":receipt(sale));paynowImage.setImage(null);qrStatus.setText("");
+            if(sale!=null){double textLeftInset=previewTextLeftInset(details);
+                showQr(sale,paynowImage,qrStatus,receiptTextWidth(details.getFont()),textLeftInset);}
+        });
         tab.setOnSelectionChanged(e->{if(tab.isSelected())reload.run();});
         Button refresh=new Button("Refresh");refresh.setOnAction(e->reload.run());
         Label actionMessage=new Label();actionMessage.getStyleClass().add("status-text");actionMessage.setWrapText(true);
         Button print=new Button("Print receipt");stylePrimary(print);
         print.setOnAction(e->{CompletedSale selected=list.getSelectionModel().getSelectedItem();
             if(selected==null){actionMessage.setText("Select a visible receipt to print.");return;}
-            actionMessage.setText("");printText(receipt(selected));});
+            actionMessage.setText("");printReceipt(selected);});
         Button deleteSelected=new Button("Delete selected");styleDanger(deleteSelected);
         deleteSelected.setOnAction(e->{List<String> ids=allSales.stream().map(CompletedSale::id).filter(checkedSales::contains).toList();deleteSales(ids,reload,"Delete all "+ids.size()+" checked sales, including any hidden by filters? This will change statistics.");});
         Button deleteAll=new Button("Delete all");styleDanger(deleteAll);
@@ -270,7 +279,7 @@ public final class PosApplication extends Application {
         FlowPane filters=actionBar(new Label("Receipt number"),search,new Label("From"),from,new Label("To"),to,clearDates);
         filters.setPadding(new Insets(12,12,0,12));
         Label pageHeading=sectionHeading("History");pageHeading.getStyleClass().add("inset-heading");
-        page.setTop(new VBox(4,pageHeading,filters,filterError));page.setCenter(splitPage(left,previewPane("Receipt preview",details)));
+        page.setTop(new VBox(4,pageHeading,filters,filterError));page.setCenter(splitPage(left,new VBox(8,sectionHeading("Receipt preview"),receiptContent)));
         tab.setContent(page);return tab;
     }
     private void deleteSales(List<String> ids,Runnable reload){
@@ -423,13 +432,22 @@ public final class PosApplication extends Application {
             catch(Exception ex){error("Cannot save GST registration number",ex.getMessage());}});
         companyName.textProperty().addListener((obs,oldValue,newValue)->companySaved.setText(""));
         gstRegistration.textProperty().addListener((obs,oldValue,newValue)->gstSaved.setText(""));
+        Label paynowHeading=sectionHeading("PayNow UEN");
+        Label paynowGuidance=new Label("Enter the business Singapore UEN registered for PayNow with your bank or payment provider. This offline app cannot verify registration. Leave blank and save to disable QR codes for future sales.");paynowGuidance.setWrapText(true);paynowGuidance.getStyleClass().add("muted-text");
+        TextField paynowUen=new TextField(repository.getSetting("paynow_uen"));paynowUen.setPromptText("Singapore UEN");paynowUen.setMaxWidth(420);
+        Label paynowSaved=new Label();paynowSaved.getStyleClass().add("status-text");
+        Button savePaynow=new Button("Save PayNow UEN");stylePrimary(savePaynow);
+        savePaynow.setOnAction(e->{try{repository.saveSetting("paynow_uen",paynowUen.getText());paynowUen.setText(repository.getSetting("paynow_uen"));paynowSaved.setText(paynowUen.getText().isBlank()?"PayNow QR disabled for future sales.":"PayNow UEN saved.");}
+            catch(Exception ex){paynowSaved.setText(ex.getMessage());paynowSaved.getStyleClass().remove("status-text");if(!paynowSaved.getStyleClass().contains("error-text"))paynowSaved.getStyleClass().add("error-text");}});
+        paynowUen.textProperty().addListener((obs,oldValue,newValue)->{paynowSaved.setText("");paynowSaved.getStyleClass().remove("error-text");if(!paynowSaved.getStyleClass().contains("status-text"))paynowSaved.getStyleClass().add("status-text");});
         page.getChildren().addAll(heading,sectionHeading("Company name"),companyName,saveCompany,companySaved,
                 sectionHeading("GST registration number"),gstRegistration,saveGst,gstSaved,
+                paynowHeading,paynowGuidance,paynowUen,savePaynow,paynowSaved,
                 methodsHeading,guidance,actionBar(name,add),methods,removeHint,remove);
         ScrollPane settingsScroll=new ScrollPane(page);settingsScroll.setFitToWidth(true);
         settingsScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         tab.setContent(settingsScroll);tab.setOnSelectionChanged(e->{if(tab.isSelected()){
-            reload.run();companyName.setText(repository.getSetting("company_name"));gstRegistration.setText(repository.getSetting("gst_registration_number"));
+            reload.run();companyName.setText(repository.getSetting("company_name"));gstRegistration.setText(repository.getSetting("gst_registration_number"));paynowUen.setText(repository.getSetting("paynow_uen"));
         }});reload.run();return tab;
     }
     private Optional<String> selectPaymentMethod(){
@@ -451,7 +469,71 @@ public final class PosApplication extends Application {
     }
     private String receipt(CompletedSale sale){return ReceiptFormatter.receipt(sale,
             repository.getSetting("company_name"),repository.getSetting("gst_registration_number"));}
-    private void completeSale(){try{if(catalog.isEmpty()){message.setText("Load a usable product CSV before completing a sale.");return;}if(service.lines().isEmpty()){alert("Empty sale","Scan at least one item before completing.");return;}Optional<String> payment=selectPaymentMethod();if(payment.isEmpty())return;if(!confirm("Complete sale?","Payment method: "+payment.get()+"\n\nClose this transaction?"))return;try{CompletedSale sale=service.complete(payment.get());message.setText("Sale saved. "+sale.receiptNumber());refresh();if(confirm("Sale completed","Print receipt now?"))printText(receipt(sale));}catch(Exception ex){alert("Sale was not completed",ex.getMessage());}}finally{focusScanner();}}
+    private void showQr(CompletedSale sale,ImageView view,Label status,double targetWidth,double textLeftInset){
+        if(!PayNowQr.isPayNowSale(sale)){view.setImage(null);status.setText("");return;}
+        try{Optional<String> payload=PayNowQr.payload(sale);if(payload.isPresent()){double side=qrSideForTextWidth(targetWidth);view.setImage(PayNowQr.image(payload.get(),Math.max(320,(int)Math.ceil(side))));view.setFitWidth(side);view.setFitHeight(side);view.setPreserveRatio(true);view.setTranslateX(textLeftInset);status.setText("Scan to pay via PayNow. Review the recipient and amount in your banking app; payment is not verified here.");}
+            else status.setText(sale.paynowUen()==null||sale.paynowUen().isBlank()?"PayNow QR unavailable: no UEN was configured when this sale completed.":"No PayNow payment due for this zero-total sale.");}
+        catch(Exception ex){status.setText("PayNow QR unavailable: "+ex.getMessage());}
+    }
+    private void printReceipt(CompletedSale sale){
+        try{
+            PrinterJob job=PrinterJob.createPrinterJob();if(job==null){alert("Printing unavailable","No local printer is available.");return;}
+            if(!job.showPrintDialog(stage)){alert("Print cancelled","The sale data is unchanged.");return;}
+            PageLayout layout=job.getJobSettings().getPageLayout();Font font=Font.font("Monospaced",9);double qrWidth=receiptTextWidth(font);
+            Optional<String> payload=Optional.empty();WritableImage qr=null;String qrFailure=null;
+            try{payload=PayNowQr.payload(sale);if(payload.isPresent())qr=PayNowQr.image(payload.get(),480);}
+            catch(Exception ex){qrFailure=ex.getMessage();}
+            if(qr!=null){try{printedQrSide(layout.getPrintableWidth(),layout.getPrintableHeight(),qrWidth);}
+                catch(IllegalArgumentException ex){job.cancelJob();alert("PayNow QR unavailable","The selected printer page cannot fit a scannable QR code at the 32-character receipt text width. The sale remains saved; retry from History with a larger paper size.");return;}}
+            String textContent=receipt(sale);
+            if(PayNowQr.isPayNowSale(sale)){
+                if(payload.isEmpty()&&qrFailure==null)textContent+=sale.paynowUen()==null||sale.paynowUen().isBlank()?"PayNow QR unavailable: no UEN was configured.\n":"No PayNow payment is due.\n";
+                if(qrFailure!=null)textContent+="PayNow QR unavailable: "+qrFailure+"\n";
+            }
+            List<String> lines=wrapAtWidth(textContent,font,Math.max(1,layout.getPrintableWidth()-16));
+            double lineHeight=new Text("Ag").getLayoutBounds().getHeight()+2;
+            int linesPerPage=Math.max(1,(int)((layout.getPrintableHeight()-lineHeight-8)/lineHeight));
+            boolean qrPrinted=false;
+            for(int start=0;start<lines.size();start+=linesPerPage){int end=Math.min(lines.size(),start+linesPerPage);Text text=new Text(String.join("\n",lines.subList(start,end)));text.setFont(font);text.setX(8);text.setY(font.getSize());Group page=new Group(text);
+                if(qr!=null&&end==lines.size()){
+                    double textHeight=(end-start)*lineHeight+font.getSize();
+                    try{double side=printedQrSide(layout.getPrintableWidth(),layout.getPrintableHeight()-textHeight,qrWidth);
+                        ImageView qrView=new ImageView(qr);qrView.setFitWidth(side);qrView.setFitHeight(side);qrView.setPreserveRatio(true);qrView.setX(8);qrView.setY(textHeight+8);page.getChildren().add(qrView);qrPrinted=true;
+                    }catch(IllegalArgumentException ignored){/* A separate QR page may still fit. */}
+                }
+                if(!job.printPage(layout,page)){job.cancelJob();alert("Print failed","The printer rejected the receipt. The saved sale is unchanged.");return;}}
+            if(qr!=null&&!qrPrinted){double side;
+                try{side=printedQrSide(layout.getPrintableWidth(),layout.getPrintableHeight(),qrWidth);}
+                catch(IllegalArgumentException ex){job.cancelJob();alert("PayNow QR unavailable","The selected printer page is too small for a scannable QR code. The sale remains saved; retry from History with a larger paper size.");return;}
+                ImageView qrView=new ImageView(qr);qrView.setFitWidth(side);qrView.setFitHeight(side);qrView.setPreserveRatio(true);qrView.setX(8);qrView.setY((layout.getPrintableHeight()-side)/2);
+                if(!job.printPage(layout,new Group(qrView))){job.cancelJob();alert("Print failed","The printer rejected the PayNow QR page. The saved sale is unchanged.");return;}}
+            if(!job.endJob()){job.cancelJob();alert("Print failed","The printer could not finish the receipt. The saved sale is unchanged.");return;}
+            if(qrFailure!=null)alert("PayNow QR unavailable","The receipt was printed without a valid QR: "+qrFailure+". Retry from History.");else alert("Printing","Sent to printer queue.");
+        }catch(Exception ex){alert("Print failed",ex.getMessage());}
+    }
+    static double printedQrSide(double printableWidth,double printableHeight){
+        double side=Math.min(printableWidth-16,printableHeight-16);
+        if(!Double.isFinite(side)||side<120)throw new IllegalArgumentException("Printable page is too small for a scannable PayNow QR code.");
+        return side;
+    }
+    static double receiptTextWidth(Font font){return measuredWidth("M".repeat(32),font);}
+    private static double previewTextLeftInset(TextArea area){
+        area.applyCss();area.layout();
+        Node text=area.lookup(".text");
+        if(text==null||area.getScene()==null)return 8;
+        return Math.max(0,text.localToScene(0,0).getX()-area.localToScene(0,0).getX());
+    }
+    static double qrSideForTextWidth(double textWidth){
+        if(!Double.isFinite(textWidth)||textWidth<120)throw new IllegalArgumentException("The 32-character receipt width is too small for a scannable PayNow QR code.");
+        return textWidth;
+    }
+    static double printedQrSide(double printableWidth,double printableHeight,double targetWidth){
+        double side=qrSideForTextWidth(targetWidth);
+        if(!Double.isFinite(printableWidth)||!Double.isFinite(printableHeight)||printableWidth<side+16||printableHeight<side+16)
+            throw new IllegalArgumentException("The selected printer page cannot fit a scannable PayNow QR code at the receipt text width.");
+        return side;
+    }
+    private void completeSale(){try{if(catalog.isEmpty()){message.setText("Load a usable product CSV before completing a sale.");return;}if(service.lines().isEmpty()){alert("Empty sale","Scan at least one item before completing.");return;}Optional<String> payment=selectPaymentMethod();if(payment.isEmpty())return;if(!confirm("Complete sale?","Payment method: "+payment.get()+"\n\nClose this transaction?"))return;try{CompletedSale sale=service.complete(payment.get());message.setText("Sale saved. "+sale.receiptNumber());refresh();if(confirm("Sale completed","Print receipt now?"))printReceipt(sale);}catch(Exception ex){alert("Sale was not completed",ex.getMessage());}}finally{focusScanner();}}
     private void printText(String content){try{PrinterJob job=PrinterJob.createPrinterJob();if(job==null){alert("Printing unavailable","No local printer is available.");return;}if(!job.showPrintDialog(stage)){alert("Print cancelled","The sale data is unchanged.");return;}PageLayout layout=job.getJobSettings().getPageLayout();Font font=Font.font("Monospaced",9);List<String> lines=wrapAtWidth(content,font,Math.max(1,layout.getPrintableWidth()-16));double lineHeight=new Text("Ag").getLayoutBounds().getHeight()+2;int linesPerPage=Math.max(1,(int)((layout.getPrintableHeight()-lineHeight)/lineHeight));for(int start=0;start<lines.size();start+=linesPerPage){int end=Math.min(lines.size(),start+linesPerPage);Text node=new Text(String.join("\n",lines.subList(start,end)));node.setFont(font);node.setX(8);node.setY(font.getSize());if(!job.printPage(layout,new Group(node))){job.cancelJob();alert("Print failed","The printer rejected a page. The saved data is unchanged.");return;}}if(!job.endJob()){job.cancelJob();alert("Print failed","The printer could not finish the job. The saved data is unchanged.");return;}alert("Printing", "Sent to printer queue.");}catch(Exception e){alert("Print failed",e.getMessage());}}
     private static List<String> wrapAtWidth(String text,Font font,double maxWidth){List<String> wrapped=new ArrayList<>();for(String paragraph:text.split("\\R",-1)){if(paragraph.isEmpty()){wrapped.add("");continue;}String line="";for(int i=0;i<paragraph.length();i++){String next=line+paragraph.charAt(i);if(!line.isEmpty()&&measuredWidth(next,font)>maxWidth){wrapped.add(line);line="";}line+=paragraph.charAt(i);}wrapped.add(line);}return wrapped;}
     private static double measuredWidth(String value,Font font){Text text=new Text(value);text.setFont(font);return text.getLayoutBounds().getWidth();}

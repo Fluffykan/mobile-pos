@@ -24,6 +24,9 @@ public final class PosRepository {
             s.execute("CREATE TABLE IF NOT EXISTS stashes(id TEXT PRIMARY KEY,created_at TEXT NOT NULL)");
             s.execute("CREATE TABLE IF NOT EXISTS stash_items(stash_id TEXT NOT NULL REFERENCES stashes(id) ON DELETE CASCADE,barcode TEXT NOT NULL,name TEXT NOT NULL,price TEXT NOT NULL,qty INTEGER NOT NULL,PRIMARY KEY(stash_id,barcode))");
             s.execute("CREATE TABLE IF NOT EXISTS sales(id TEXT PRIMARY KEY,completed_at TEXT NOT NULL,subtotal TEXT NOT NULL,gst TEXT NOT NULL,total TEXT NOT NULL)");
+            try (ResultSet columns = c.getMetaData().getColumns(null, null, "sales", "paynow_uen")) {
+                if (!columns.next()) s.execute("ALTER TABLE sales ADD COLUMN paynow_uen TEXT");
+            }
             s.execute("CREATE TABLE IF NOT EXISTS sale_items(sale_id TEXT NOT NULL REFERENCES sales(id) ON DELETE CASCADE,barcode TEXT NOT NULL,name TEXT NOT NULL,price TEXT NOT NULL,qty INTEGER NOT NULL,PRIMARY KEY(sale_id,barcode))");
             for (String table : List.of("active_items", "stash_items", "sale_items")) {
                 try (ResultSet columns = c.getMetaData().getColumns(null, null, table, "sku")) {
@@ -87,14 +90,15 @@ public final class PosRepository {
         }
     }
     public synchronized String getSetting(String key) {
-        if (!List.of("company_name", "gst_registration_number").contains(key)) throw new IllegalArgumentException("Unknown setting");
+        if (!List.of("company_name", "gst_registration_number", "paynow_uen").contains(key)) throw new IllegalArgumentException("Unknown setting");
         try (Connection c=open();PreparedStatement p=c.prepareStatement("SELECT value FROM app_settings WHERE key=?")) {
             p.setString(1,key);try(ResultSet r=p.executeQuery()){return r.next()?r.getString(1):"";}
         }catch(SQLException e){throw failure(e);}
     }
     public synchronized void saveSetting(String key, String rawValue) {
-        if (!List.of("company_name", "gst_registration_number").contains(key)) throw new IllegalArgumentException("Unknown setting");
+        if (!List.of("company_name", "gst_registration_number", "paynow_uen").contains(key)) throw new IllegalArgumentException("Unknown setting");
         String value=Objects.requireNonNull(rawValue).strip();
+        if (key.equals("paynow_uen")) value = value.isEmpty() ? "" : PayNowQr.validateUen(value);
         if(value.length()>120||value.chars().anyMatch(Character::isISOControl))
             throw new IllegalArgumentException("Use at most 120 characters without line breaks or control characters");
         try(Connection c=open();PreparedStatement p=c.prepareStatement("INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")) {
@@ -144,6 +148,10 @@ public final class PosRepository {
         try(Connection c=open()){
             c.setAutoCommit(false);
             String savedMethod, receiptNumber;
+            String savedUen;
+            try(PreparedStatement p=c.prepareStatement("SELECT value FROM app_settings WHERE key='paynow_uen'")){
+                try(ResultSet r=p.executeQuery()){savedUen=r.next()&&!r.getString(1).isBlank()?r.getString(1):null;}
+            }
             try(PreparedStatement p=c.prepareStatement("SELECT name FROM payment_methods WHERE name_key=?")){
                 p.setString(1,paymentKey(paymentMethod));try(ResultSet r=p.executeQuery()){
                     if(!r.next())throw new IllegalArgumentException("Payment method is no longer available");
@@ -151,18 +159,18 @@ public final class PosRepository {
                 }
             }
             receiptNumber=nextReceiptNumber(c,now);
-            try(PreparedStatement p=c.prepareStatement("INSERT INTO sales(id,completed_at,subtotal,gst,total,payment_method,receipt_number) VALUES(?,?,?,?,?,?,?)")){
-                p.setString(1,id);p.setString(2,now.toString());p.setString(3,t.subtotal().toPlainString());p.setString(4,t.gst().toPlainString());p.setString(5,t.total().toPlainString());p.setString(6,savedMethod);p.setString(7,receiptNumber);p.executeUpdate();
+            try(PreparedStatement p=c.prepareStatement("INSERT INTO sales(id,completed_at,subtotal,gst,total,payment_method,receipt_number,paynow_uen) VALUES(?,?,?,?,?,?,?,?)")){
+                p.setString(1,id);p.setString(2,now.toString());p.setString(3,t.subtotal().toPlainString());p.setString(4,t.gst().toPlainString());p.setString(5,t.total().toPlainString());p.setString(6,savedMethod);p.setString(7,receiptNumber);p.setString(8,savedUen);p.executeUpdate();
             }
             try(PreparedStatement p=c.prepareStatement("INSERT INTO sale_items(sale_id,barcode,name,price,qty,sku) VALUES(?,?,?,?,?,?)")){
                 for(SaleLine l:lines){p.setString(1,id);p.setString(2,l.barcode());p.setString(3,l.name());p.setString(4,l.unitPrice().toPlainString());p.setInt(5,l.quantity());p.setString(6,l.sku());p.addBatch();}p.executeBatch();
             }
             try(Statement s=c.createStatement()){s.executeUpdate("DELETE FROM active_items");}
-            c.commit();return new CompletedSale(id,now,List.copyOf(lines),t.subtotal(),t.gst(),t.total(),savedMethod,receiptNumber);
+            c.commit();return new CompletedSale(id,now,List.copyOf(lines),t.subtotal(),t.gst(),t.total(),savedMethod,receiptNumber,savedUen);
         }catch(SQLException e){throw failure(e);}
     }
     public synchronized List<CompletedSale> listSales(){try(Connection c=open();Statement s=c.createStatement();ResultSet r=s.executeQuery("SELECT id FROM sales ORDER BY completed_at DESC")){List<String> ids=new ArrayList<>();while(r.next())ids.add(r.getString(1));List<CompletedSale> out=new ArrayList<>();for(String id:ids)getSale(id).ifPresent(out::add);return out;}catch(SQLException e){throw failure(e);}}
-    public synchronized Optional<CompletedSale> getSale(String id){try(Connection c=open();PreparedStatement p=c.prepareStatement("SELECT completed_at,subtotal,gst,total,payment_method,receipt_number FROM sales WHERE id=?")){p.setString(1,id);try(ResultSet r=p.executeQuery()){if(!r.next())return Optional.empty();LocalDateTime at=LocalDateTime.parse(r.getString(1));List<SaleLine> lines=new ArrayList<>();try(PreparedStatement q=c.prepareStatement("SELECT barcode,name,price,qty,sku FROM sale_items WHERE sale_id=? ORDER BY rowid")){q.setString(1,id);try(ResultSet ir=q.executeQuery()){while(ir.next())lines.add(line(ir));}}return Optional.of(new CompletedSale(id,at,List.copyOf(lines),new BigDecimal(r.getString(2)),new BigDecimal(r.getString(3)),new BigDecimal(r.getString(4)),r.getString(5),r.getString(6)));}}catch(SQLException e){throw failure(e);}}
+    public synchronized Optional<CompletedSale> getSale(String id){try(Connection c=open();PreparedStatement p=c.prepareStatement("SELECT completed_at,subtotal,gst,total,payment_method,receipt_number,paynow_uen FROM sales WHERE id=?")){p.setString(1,id);try(ResultSet r=p.executeQuery()){if(!r.next())return Optional.empty();LocalDateTime at=LocalDateTime.parse(r.getString(1));List<SaleLine> lines=new ArrayList<>();try(PreparedStatement q=c.prepareStatement("SELECT barcode,name,price,qty,sku FROM sale_items WHERE sale_id=? ORDER BY rowid")){q.setString(1,id);try(ResultSet ir=q.executeQuery()){while(ir.next())lines.add(line(ir));}}return Optional.of(new CompletedSale(id,at,List.copyOf(lines),new BigDecimal(r.getString(2)),new BigDecimal(r.getString(3)),new BigDecimal(r.getString(4)),r.getString(5),r.getString(6),r.getString(7)));}}catch(SQLException e){throw failure(e);}}
     public synchronized void deleteSale(String id){deleteSales(List.of(id));}
     public synchronized void deleteSales(Collection<String> ids){Objects.requireNonNull(ids);if(ids.isEmpty())return;try(Connection c=open()){c.setAutoCommit(false);try(PreparedStatement p=c.prepareStatement("DELETE FROM sales WHERE id=?")){for(String id:ids){p.setString(1,id);p.addBatch();}p.executeBatch();}c.commit();}catch(SQLException e){throw failure(e);}}
     private static SaleLine line(ResultSet r)throws SQLException{return new SaleLine(r.getString(1),r.getString(2),new BigDecimal(r.getString(3)),r.getInt(4),r.getString(5));}

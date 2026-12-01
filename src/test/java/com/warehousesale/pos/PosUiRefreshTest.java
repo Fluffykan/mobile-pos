@@ -29,6 +29,7 @@ import javafx.scene.control.TabPane;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.image.ImageView;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.jupiter.api.BeforeAll;
@@ -342,6 +343,74 @@ class PosUiRefreshTest {
                 assertTrue(methods.getItems().contains("Voucher"));
                 methods.getSelectionModel().select(methods.getItems().indexOf("Voucher"));
                 assertFalse(remove.isDisabled());
+                return null;
+            });
+        }
+    }
+
+    @Test // PAYNOW-001, PAYNOW-002, PAYNOW-005, PAYNOW-006, PAYNOW-007, PAYNOW-009
+    void paynowSettingFeedbackAndHistoryPreviewFollowSavedSaleSnapshot() throws Exception {
+        Path home = directory.resolve("paynow-home");
+        Path db = home.resolve(".warehouse-sale-pos/pos.db");
+        java.nio.file.Files.createDirectories(db.getParent());
+        PosRepository repo = new PosRepository(db);
+        CompletedSale noUen = repo.complete(List.of(line("A", "Earlier")), "Paynow QR");
+        CompletedSale cashNoUen = repo.complete(List.of(line("C", "Cash earlier")), "Cash");
+        repo.saveSetting("paynow_uen", "201912345Z");
+        CompletedSale configured = repo.complete(List.of(line("B", "Later")), "Paynow QR");
+        CompletedSale nets = repo.complete(List.of(line("N", "NETS later")), "NETS");
+        CompletedSale zeroTotal = repo.complete(List.of(new SaleLine("Z", "Free", BigDecimal.ZERO, 1)), "Paynow QR");
+        CompletedSale zeroCash = repo.complete(List.of(new SaleLine("F", "Free cash", BigDecimal.ZERO, 1)), "Cash");
+        repo.deletePaymentMethod("Paynow QR");
+        repo.saveSetting("company_name", "Current Warehouse Header");
+
+        try (Screen screen = new Screen(home)) {
+            fx(() -> {
+                Node settings = select(screen.tabs, "Settings").getContent();
+                TextField uen = field(settings, "Singapore UEN");
+                assertEquals("201912345Z", uen.getText());
+                assertTrue(labels(settings).contains("PayNow UEN"));
+                assertTrue(labels(settings).contains("cannot verify registration"));
+                uen.setText("invalid!");
+                button(settings, "Save PayNow UEN").fire();
+                assertTrue(labels(settings).toLowerCase().contains("valid singapore uen"));
+                assertEquals("201912345Z", new PosRepository(db).getSetting("paynow_uen"));
+                uen.setText(" ");
+                button(settings, "Save PayNow UEN").fire();
+                assertEquals("", new PosRepository(db).getSetting("paynow_uen"));
+                assertTrue(labels(settings).contains("disabled for future sales"));
+                return null;
+            });
+            fx(() -> {
+                Node history = select(screen.tabs, "History").getContent();
+                ListView<?> list = only(history, ListView.class);
+                list.getSelectionModel().select(list.getItems().stream().map(CompletedSale.class::cast)
+                        .map(CompletedSale::id).toList().indexOf(configured.id()));
+                assertTrue(nodes(history, ImageView.class).stream().anyMatch(view -> view.getImage() != null));
+                assertTrue(labels(history).contains("payment is not verified here"));
+                assertTrue(only(history, TextArea.class).getText().contains("Current Warehouse Header"));
+                for (CompletedSale ineligible : List.of(cashNoUen, nets, zeroCash)) {
+                    list.getSelectionModel().select(list.getItems().stream().map(CompletedSale.class::cast)
+                            .map(CompletedSale::id).toList().indexOf(ineligible.id()));
+                    assertTrue(nodes(history, ImageView.class).stream().allMatch(view -> view.getImage() == null));
+                    assertFalse(labels(history).contains("no UEN was configured"));
+                    assertFalse(labels(history).contains("No PayNow payment due"));
+                }
+                list.getSelectionModel().select(list.getItems().stream().map(CompletedSale.class::cast)
+                        .map(CompletedSale::id).toList().indexOf(noUen.id()));
+                assertTrue(nodes(history, ImageView.class).stream().allMatch(view -> view.getImage() == null));
+                assertTrue(labels(history).contains("no UEN was configured"));
+                list.getSelectionModel().select(list.getItems().stream().map(CompletedSale.class::cast)
+                        .map(CompletedSale::id).toList().indexOf(zeroTotal.id()));
+                assertTrue(nodes(history, ImageView.class).stream().allMatch(view -> view.getImage() == null));
+                assertTrue(labels(history).contains("No PayNow payment due"));
+                return null;
+            });
+        }
+        try (Screen restarted = new Screen(home)) {
+            fx(() -> {
+                Node settings = select(restarted.tabs, "Settings").getContent();
+                assertEquals("", field(settings, "Singapore UEN").getText());
                 return null;
             });
         }
