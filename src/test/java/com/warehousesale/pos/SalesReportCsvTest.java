@@ -48,8 +48,8 @@ class SalesReportCsvTest {
         assertTrue(rows.stream().anyMatch(r -> r.get(0).equals("3/12/2026")
                 && r.get(7).equals("1.09") && r.get(8).equals("1.09")));
         assertTrue(rows.stream().anyMatch(r -> r.get(0).equals("Apple, \"red\"")
-                && r.get(1).equals("0012") && r.get(2).equals("2")));
-        assertTrue(rows.stream().anyMatch(r -> r.get(0).equals("B") && r.get(4).equals("NETS")
+                && r.get(1).equals("000A") && r.get(2).equals("2")));
+        assertTrue(rows.stream().anyMatch(r -> r.get(0).equals(second.receiptNumber()) && r.get(4).equals("NETS")
                 && r.get(3).equals("Completed")));
         assertFalse(csv.contains("Excluded"));
         assertEquals("sales-report-2026-12-01-to-2026-12-03.csv", SalesReportCsv.suggestedFileName(start, end));
@@ -78,8 +78,28 @@ class SalesReportCsvTest {
                 new SalesSummary(GENERATED, day, day, null, List.of()), List.of(custom, card)));
         assertTrue(rows.stream().anyMatch(r -> r.get(0).equals("1/12/2026")
                 && r.get(5).equals("1.09") && r.get(7).equals("2.18") && r.get(8).equals("3.27")));
-        assertTrue(rows.stream().anyMatch(r -> r.get(0).equals("Old name") && r.get(1).equals("0007")));
-        assertTrue(rows.stream().anyMatch(r -> r.get(0).equals("New\nname") && r.get(1).equals("0008")));
-        assertTrue(rows.stream().anyMatch(r -> r.get(0).equals("custom") && r.get(4).equals("Voucher")));
+        assertTrue(rows.stream().anyMatch(r -> r.get(0).equals("Old name") && r.get(1).equals("0001")
+                && r.get(2).equals("2") && r.get(3).equals("3.00")));
+        assertEquals(1, rows.stream().filter(r -> r.get(1).equals("0001")).count());
+        assertTrue(rows.stream().anyMatch(r -> r.get(0).equals(custom.receiptNumber()) && r.get(4).equals("Voucher")));
+    }
+
+    @Test
+    void itemTaxAllocationReconcilesAndEqualTimeRowsSortByReceiptNumber() throws Exception {
+        LocalDateTime at=LocalDateTime.of(2026,12,1,10,0);
+        SaleLine first=new SaleLine("0001","First",new BigDecimal("0.05"),1);
+        SaleLine second=new SaleLine("0002","Second",new BigDecimal("0.05"),1);
+        CompletedSale later=new CompletedSale("a",at,List.of(first,second),
+                new BigDecimal("0.10"),new BigDecimal("0.01"),new BigDecimal("0.11"),"Cash","R-01122026-00000001");
+        CompletedSale earlier=new CompletedSale("z",at,List.of(first),
+                new BigDecimal("0.05"),BigDecimal.ZERO,new BigDecimal("0.05"),"Cash","R-01122026-00000000");
+        List<List<String>> rows=CsvCatalogLoader.parse(SalesReportCsv.format(
+                new SalesSummary(GENERATED,null,null,null,List.of()),List.of(later,earlier)));
+        assertTrue(rows.stream().anyMatch(r->r.get(1).equals("0001") && r.get(3).equals("0.10")
+                && r.get(4).equals("0.01") && r.get(5).equals("0.11")));
+        assertTrue(rows.stream().anyMatch(r->r.get(1).equals("0002") && r.get(3).equals("0.05")
+                && r.get(4).equals("0.00") && r.get(5).equals("0.05")));
+        List<String> numbers=rows.stream().map(r->r.get(0)).filter(v->v.matches("R-[0-9]{8}-[0-9]{8}")).toList();
+        assertEquals(List.of(earlier.receiptNumber(),later.receiptNumber()),numbers);
     }
 }

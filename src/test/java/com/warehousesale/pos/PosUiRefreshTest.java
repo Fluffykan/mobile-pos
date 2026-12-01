@@ -256,7 +256,7 @@ class PosUiRefreshTest {
                 checkVisibleRow(list, highlighted);
                 assertEquals(highlighted, list.getSelectionModel().getSelectedItem());
                 assertTrue(preview.getText().contains("Apples"));
-                search.setText(first.id());
+                search.setText(first.receiptNumber());
                 assertNotNull(list.getSelectionModel().getSelectedItem());
                 assertTrue(preview.getText().contains("Apples"));
                 search.clear();

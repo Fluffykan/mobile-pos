@@ -77,8 +77,20 @@ public final class PosApplication extends Application {
         completionButton=new Button("Complete sale");completionButton.setOnAction(e->completeSale());stylePrimary(completionButton);
         Region actionSpacer=new Region();HBox.setHgrow(actionSpacer,Priority.ALWAYS);
         HBox actions=new HBox(10,actionSpacer,stash,cancel,completionButton);actions.setAlignment(Pos.CENTER_RIGHT);
-        message.setMinHeight(24);message.setWrapText(true);
-        bottom.getChildren().addAll(message,sums,actions);
+        message.setWrapText(true);message.setMaxWidth(Double.MAX_VALUE);
+        ScrollPane messageScroll=new ScrollPane(message);messageScroll.getStyleClass().add("checkout-message-scroll");
+        messageScroll.setFitToWidth(true);messageScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        messageScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        messageScroll.setMinWidth(0);messageScroll.setMaxWidth(Double.MAX_VALUE);
+        messageScroll.setMinHeight(36);messageScroll.setPrefHeight(36);messageScroll.setMaxHeight(72);
+        message.textProperty().addListener((obs,oldText,newText)->{
+            int rows=Arrays.stream(newText.split("\\R",-1)).mapToInt(line->Math.max(1,(line.length()+89)/90)).sum();
+            messageScroll.setPrefHeight(Math.min(72,Math.max(36,rows*18+18)));
+            messageScroll.setVvalue(0);
+        });
+        HBox statusRow=new HBox(16,messageScroll,sums);statusRow.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(messageScroll,Priority.ALWAYS);sums.setMinWidth(Region.USE_PREF_SIZE);
+        bottom.getChildren().addAll(statusRow,actions);
         root.setBottom(bottom);tab.setContent(root);return tab;
     }
     private TableCell<SaleLine,SaleLine> quantityCell(){
@@ -235,18 +247,18 @@ public final class PosApplication extends Application {
             @Override protected void updateItem(CompletedSale sale,boolean empty){super.updateItem(sale,empty);
                 if(empty||sale==null){setGraphic(null);return;}
                 checkbox.setSelected(checkedSales.contains(sale.id()));
-                summary.setText("Receipt #"+sale.id().substring(0,8).toUpperCase(Locale.ROOT)+" · "+ReceiptFormatter.formatDateTime(sale.completedAt()));
+                summary.setText(sale.receiptNumber()+" · "+ReceiptFormatter.formatDateTime(sale.completedAt()));
                 setGraphic(row);
             }
         });
-        list.getSelectionModel().selectedItemProperty().addListener((obs,oldSale,sale)->details.setText(sale==null?"":ReceiptFormatter.receipt(sale)));
+        list.getSelectionModel().selectedItemProperty().addListener((obs,oldSale,sale)->details.setText(sale==null?"":receipt(sale)));
         tab.setOnSelectionChanged(e->{if(tab.isSelected())reload.run();});
         Button refresh=new Button("Refresh");refresh.setOnAction(e->reload.run());
         Label actionMessage=new Label();actionMessage.getStyleClass().add("status-text");actionMessage.setWrapText(true);
         Button print=new Button("Print receipt");stylePrimary(print);
         print.setOnAction(e->{CompletedSale selected=list.getSelectionModel().getSelectedItem();
             if(selected==null){actionMessage.setText("Select a visible receipt to print.");return;}
-            actionMessage.setText("");printText(ReceiptFormatter.receipt(selected));});
+            actionMessage.setText("");printText(receipt(selected));});
         Button deleteSelected=new Button("Delete selected");styleDanger(deleteSelected);
         deleteSelected.setOnAction(e->{List<String> ids=allSales.stream().map(CompletedSale::id).filter(checkedSales::contains).toList();deleteSales(ids,reload,"Delete all "+ids.size()+" checked sales, including any hidden by filters? This will change statistics.");});
         Button deleteAll=new Button("Delete all");styleDanger(deleteAll);
@@ -397,29 +409,79 @@ public final class PosApplication extends Application {
         remove.setOnAction(e->{String selected=methods.getSelectionModel().getSelectedItem();if(selected==null)return;
             if(!confirm("Remove payment method?","Remove "+selected+" from available payment methods?"))return;
             try{repository.deletePaymentMethod(selected);reload.run();}catch(Exception ex){error("Cannot remove payment method",ex.getMessage());}});
-        page.getChildren().addAll(heading,guidance,actionBar(name,add),methodsHeading,methods,removeHint,remove);
-        tab.setContent(page);tab.setOnSelectionChanged(e->{if(tab.isSelected())reload.run();});reload.run();return tab;
+        TextField companyName=new TextField(repository.getSetting("company_name"));
+        companyName.setPromptText("Company name on receipt");companyName.setMaxWidth(420);
+        Label companySaved=new Label();companySaved.getStyleClass().add("status-text");
+        Button saveCompany=new Button("Save company name");stylePrimary(saveCompany);
+        saveCompany.setOnAction(e->{try{repository.saveSetting("company_name",companyName.getText());companyName.setText(repository.getSetting("company_name"));companySaved.setText("Company name saved.");}
+            catch(Exception ex){error("Cannot save company name",ex.getMessage());}});
+        TextField gstRegistration=new TextField(repository.getSetting("gst_registration_number"));
+        gstRegistration.setPromptText("GST registration number on receipt");gstRegistration.setMaxWidth(420);
+        Label gstSaved=new Label();gstSaved.getStyleClass().add("status-text");
+        Button saveGst=new Button("Save GST registration number");stylePrimary(saveGst);
+        saveGst.setOnAction(e->{try{repository.saveSetting("gst_registration_number",gstRegistration.getText());gstRegistration.setText(repository.getSetting("gst_registration_number"));gstSaved.setText("GST registration number saved.");}
+            catch(Exception ex){error("Cannot save GST registration number",ex.getMessage());}});
+        companyName.textProperty().addListener((obs,oldValue,newValue)->companySaved.setText(""));
+        gstRegistration.textProperty().addListener((obs,oldValue,newValue)->gstSaved.setText(""));
+        page.getChildren().addAll(heading,sectionHeading("Company name"),companyName,saveCompany,companySaved,
+                sectionHeading("GST registration number"),gstRegistration,saveGst,gstSaved,
+                methodsHeading,guidance,actionBar(name,add),methods,removeHint,remove);
+        ScrollPane settingsScroll=new ScrollPane(page);settingsScroll.setFitToWidth(true);
+        settingsScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        tab.setContent(settingsScroll);tab.setOnSelectionChanged(e->{if(tab.isSelected()){
+            reload.run();companyName.setText(repository.getSetting("company_name"));gstRegistration.setText(repository.getSetting("gst_registration_number"));
+        }});reload.run();return tab;
     }
     private Optional<String> selectPaymentMethod(){
         List<String> available=repository.listPaymentMethods();
         if(available.isEmpty()){error("No payment methods","Add a payment method in Settings before completing a sale.");return Optional.empty();}
-        ComboBox<String> choice=new ComboBox<>(FXCollections.observableArrayList(available));
-        choice.setPromptText("Select payment method");choice.setMaxWidth(Double.MAX_VALUE);
+        ToggleGroup choice=new ToggleGroup();VBox options=new VBox(8);
+        for(String method:available){RadioButton radio=new RadioButton(method);radio.setUserData(method);radio.setToggleGroup(choice);
+            radio.setWrapText(true);radio.setMaxWidth(Double.MAX_VALUE);options.getChildren().add(radio);}
+        ScrollPane choices=new ScrollPane(options);choices.setFitToWidth(true);choices.setPrefViewportHeight(Math.min(240,available.size()*35));
+        choices.setMaxHeight(260);choices.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         Alert prompt=new Alert(Alert.AlertType.CONFIRMATION);prompt.setTitle("Payment method");prompt.setHeaderText("Select the payment method used");
+        styleDialog(prompt);
         prompt.getButtonTypes().setAll(ButtonType.OK,ButtonType.CANCEL);
-        prompt.getDialogPane().setContent(choice);
+        prompt.getDialogPane().setContent(choices);
         Button proceed=(Button)prompt.getDialogPane().lookupButton(ButtonType.OK);
-        proceed.disableProperty().bind(choice.valueProperty().isNull());
-        return prompt.showAndWait().orElse(ButtonType.CANCEL)==ButtonType.OK?Optional.of(choice.getValue()):Optional.empty();
+        proceed.disableProperty().bind(choice.selectedToggleProperty().isNull());
+        return prompt.showAndWait().orElse(ButtonType.CANCEL)==ButtonType.OK
+                ?Optional.of((String)choice.getSelectedToggle().getUserData()):Optional.empty();
     }
-    private void completeSale(){try{if(catalog.isEmpty()){message.setText("Load a usable product CSV before completing a sale.");return;}if(service.lines().isEmpty()){alert("Empty sale","Scan at least one item before completing.");return;}Optional<String> payment=selectPaymentMethod();if(payment.isEmpty())return;if(!confirm("Complete sale?","Payment method: "+payment.get()+"\n\nClose this transaction?"))return;try{CompletedSale sale=service.complete(payment.get());message.setText("Sale saved. "+sale.id());refresh();if(confirm("Sale completed","Print receipt now?"))printText(ReceiptFormatter.receipt(sale));}catch(Exception ex){alert("Sale was not completed",ex.getMessage());}}finally{focusScanner();}}
+    private String receipt(CompletedSale sale){return ReceiptFormatter.receipt(sale,
+            repository.getSetting("company_name"),repository.getSetting("gst_registration_number"));}
+    private void completeSale(){try{if(catalog.isEmpty()){message.setText("Load a usable product CSV before completing a sale.");return;}if(service.lines().isEmpty()){alert("Empty sale","Scan at least one item before completing.");return;}Optional<String> payment=selectPaymentMethod();if(payment.isEmpty())return;if(!confirm("Complete sale?","Payment method: "+payment.get()+"\n\nClose this transaction?"))return;try{CompletedSale sale=service.complete(payment.get());message.setText("Sale saved. "+sale.receiptNumber());refresh();if(confirm("Sale completed","Print receipt now?"))printText(receipt(sale));}catch(Exception ex){alert("Sale was not completed",ex.getMessage());}}finally{focusScanner();}}
     private void printText(String content){try{PrinterJob job=PrinterJob.createPrinterJob();if(job==null){alert("Printing unavailable","No local printer is available.");return;}if(!job.showPrintDialog(stage)){alert("Print cancelled","The sale data is unchanged.");return;}PageLayout layout=job.getJobSettings().getPageLayout();Font font=Font.font("Monospaced",9);List<String> lines=wrapAtWidth(content,font,Math.max(1,layout.getPrintableWidth()-16));double lineHeight=new Text("Ag").getLayoutBounds().getHeight()+2;int linesPerPage=Math.max(1,(int)((layout.getPrintableHeight()-lineHeight)/lineHeight));for(int start=0;start<lines.size();start+=linesPerPage){int end=Math.min(lines.size(),start+linesPerPage);Text node=new Text(String.join("\n",lines.subList(start,end)));node.setFont(font);node.setX(8);node.setY(font.getSize());if(!job.printPage(layout,new Group(node))){job.cancelJob();alert("Print failed","The printer rejected a page. The saved data is unchanged.");return;}}if(!job.endJob()){job.cancelJob();alert("Print failed","The printer could not finish the job. The saved data is unchanged.");return;}alert("Printing", "Sent to printer queue.");}catch(Exception e){alert("Print failed",e.getMessage());}}
     private static List<String> wrapAtWidth(String text,Font font,double maxWidth){List<String> wrapped=new ArrayList<>();for(String paragraph:text.split("\\R",-1)){if(paragraph.isEmpty()){wrapped.add("");continue;}String line="";for(int i=0;i<paragraph.length();i++){String next=line+paragraph.charAt(i);if(!line.isEmpty()&&measuredWidth(next,font)>maxWidth){wrapped.add(line);line="";}line+=paragraph.charAt(i);}wrapped.add(line);}return wrapped;}
     private static double measuredWidth(String value,Font font){Text text=new Text(value);text.setFont(font);return text.getLayoutBounds().getWidth();}
     private void focusScanner(){if(scan!=null&&!scan.isDisabled())Platform.runLater(scan::requestFocus);}
     private void refresh(){if(table!=null)table.getItems().setAll(service.lines());if(subtotal!=null){SaleTotals t=service.totals();subtotal.setText("Subtotal: "+money(t.subtotal()));gst.setText("GST (9%): "+money(t.gst()));total.setText("PAYABLE: "+money(t.total()));}if(scan!=null)scan.setDisable(catalog.isEmpty());if(completionButton!=null)completionButton.setDisable(catalog.isEmpty()||service.lines().isEmpty());}
-    private boolean confirm(String title,String text){Alert a=new Alert(Alert.AlertType.CONFIRMATION,text,ButtonType.YES,ButtonType.NO);a.setTitle(title);a.setHeaderText(null);return a.showAndWait().orElse(ButtonType.NO)==ButtonType.YES;}
-    private void error(String title,String text){Alert a=new Alert(Alert.AlertType.ERROR,text,ButtonType.OK);a.setTitle(title);a.setHeaderText(null);a.showAndWait();}
-    private void alert(String title,String text){Alert a=new Alert(Alert.AlertType.INFORMATION,text,ButtonType.OK);a.setTitle(title);a.setHeaderText(null);a.showAndWait();}
+    private Alert messageDialog(Alert.AlertType type,String title,String text,ButtonType... buttons){
+        Alert dialog=new Alert(type);dialog.setTitle(title);dialog.setHeaderText(null);
+        dialog.getButtonTypes().setAll(buttons);
+        styleDialog(dialog);
+        String message=text==null?"":text;
+        dialog.getDialogPane().setContentText(message);
+        Label content=new Label(message);content.setWrapText(true);content.getStyleClass().add("dialog-message");
+        content.setPrefWidth(460);content.setMaxWidth(Double.MAX_VALUE);
+        ScrollPane scroll=new ScrollPane(content);scroll.getStyleClass().add("dialog-message-scroll");
+        scroll.setFitToWidth(true);scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        int rows=Arrays.stream(message.split("\\R",-1)).mapToInt(line->Math.max(1,(line.length()+64)/65)).sum();
+        scroll.setPrefViewportHeight(Math.min(280,Math.max(42,rows*20+10)));
+        dialog.getDialogPane().setContent(scroll);
+        return dialog;
+    }
+    private void styleDialog(Alert dialog){
+        DialogPane pane=dialog.getDialogPane();
+        pane.getStylesheets().add(Objects.requireNonNull(getClass().getResource("/com/warehousesale/pos/pos.css")).toExternalForm());
+        pane.getStyleClass().add("pos-dialog");
+        pane.setMinWidth(380);pane.setPrefWidth(540);pane.setMaxWidth(640);
+        if(stage!=null)dialog.initOwner(stage);
+    }
+    private boolean confirm(String title,String text){return messageDialog(Alert.AlertType.CONFIRMATION,title,text,ButtonType.YES,ButtonType.NO).showAndWait().orElse(ButtonType.NO)==ButtonType.YES;}
+    private void error(String title,String text){messageDialog(Alert.AlertType.ERROR,title,text,ButtonType.OK).showAndWait();}
+    private void alert(String title,String text){messageDialog(Alert.AlertType.INFORMATION,title,text,ButtonType.OK).showAndWait();}
     private static String money(BigDecimal n){return "$"+n.setScale(2).toPlainString();}
 }

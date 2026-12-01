@@ -26,7 +26,7 @@ public final class SalesReportCsv {
                 .filter(s -> !s.completedAt().isAfter(summary.generatedAt()))
                 .filter(s -> summary.from() == null || !s.completedAt().toLocalDate().isBefore(summary.from()))
                 .filter(s -> summary.to() == null || !s.completedAt().toLocalDate().isAfter(summary.to()))
-                .sorted(Comparator.comparing(CompletedSale::completedAt).thenComparing(CompletedSale::id))
+                .sorted(Comparator.comparing(CompletedSale::completedAt).thenComparing(CompletedSale::receiptNumber))
                 .toList();
         StringBuilder out = new StringBuilder();
         row(out, "Sales Report " + titleDate(summary.from()) + " to " + titleDate(summary.to()));
@@ -69,25 +69,29 @@ public final class SalesReportCsv {
         blank(out);
 
         row(out, "TOP SELLING ITEMS");
-        row(out, "Item", "SKU", "Qty Sold", "Revenue");
+        row(out, "Item", "Barcode", "Qty Sold", "Revenue", "GST", "Total");
+        Map<String,BigDecimal> itemGst=allocatedItemGst(sales);
         Map<ItemKey, List<SaleLine>> grouped = sales.stream().flatMap(s -> s.lines().stream())
-                .collect(Collectors.groupingBy(l -> new ItemKey(l.barcode(), l.name(), l.sku()),
+                .collect(Collectors.groupingBy(l -> new ItemKey(l.barcode()),
                         LinkedHashMap::new, Collectors.toList()));
         grouped.entrySet().stream()
                 .sorted(Comparator.<Map.Entry<ItemKey, List<SaleLine>>>comparingInt(e ->
                         e.getValue().stream().mapToInt(SaleLine::quantity).sum()).reversed()
-                        .thenComparing(e -> e.getKey().name()).thenComparing(e -> e.getKey().sku())
                         .thenComparing(e -> e.getKey().barcode()))
-                .forEach(e -> row(out, e.getKey().name(), e.getKey().sku(),
-                        Integer.toString(e.getValue().stream().mapToInt(SaleLine::quantity).sum()),
-                        money(e.getValue().stream().map(SaleLine::lineTotal)
-                                .reduce(BigDecimal.ZERO, BigDecimal::add))));
+                .forEach(e -> {
+                    BigDecimal revenue=e.getValue().stream().map(SaleLine::lineTotal)
+                            .reduce(BigDecimal.ZERO, BigDecimal::add);
+                    BigDecimal gstForItem=itemGst.getOrDefault(e.getKey().barcode(),BigDecimal.ZERO);
+                    row(out, e.getValue().get(0).name(), e.getKey().barcode(),
+                            Integer.toString(e.getValue().stream().mapToInt(SaleLine::quantity).sum()),
+                            money(revenue),money(gstForItem),money(revenue.add(gstForItem)));
+                });
         blank(out);
 
         row(out, "TRANSACTIONS");
         row(out, "Receipt Number", "Date", "Time", "Status", "Payment Method", "Subtotal", "Tax", "Total");
         for (CompletedSale sale : sales) {
-            row(out, sale.id(), sale.completedAt().toLocalDate().format(DATE),
+            row(out, sale.receiptNumber(), sale.completedAt().toLocalDate().format(DATE),
                     sale.completedAt().format(TIME), "Completed", sale.paymentMethod(),
                     money(sale.subtotal()), money(sale.gst()), money(sale.total()));
         }
@@ -115,6 +119,30 @@ public final class SalesReportCsv {
         if (normalized.equals("paynow qr") || normalized.equals("paynow/qr")) return "PayNow/QR";
         return "Other";
     }
+    private static Map<String,BigDecimal> allocatedItemGst(List<CompletedSale> sales) {
+        Map<String,BigDecimal> totals=new LinkedHashMap<>();
+        for(CompletedSale sale:sales) {
+            long cents=sale.gst().movePointRight(2).longValueExact();
+            if(cents==0||sale.subtotal().signum()==0||sale.lines().isEmpty())continue;
+            List<TaxShare> shares=new ArrayList<>();long allocated=0;
+            for(SaleLine line:sale.lines()) {
+                BigDecimal exact=BigDecimal.valueOf(cents).multiply(line.lineTotal())
+                        .divide(sale.subtotal(),20,RoundingMode.HALF_UP);
+                long floor=exact.setScale(0,RoundingMode.DOWN).longValueExact();
+                shares.add(new TaxShare(line.barcode(),floor,exact.subtract(BigDecimal.valueOf(floor))));
+                allocated+=floor;
+            }
+            shares.sort(Comparator.comparing(TaxShare::remainder).reversed().thenComparing(TaxShare::barcode));
+            for(long extra=cents-allocated;extra>0;extra--)shares.get((int)((extra-1)%shares.size())).cents++;
+            for(TaxShare share:shares)totals.merge(share.barcode,BigDecimal.valueOf(share.cents,2),BigDecimal::add);
+        }
+        return totals;
+    }
+    private static final class TaxShare {
+        final String barcode;long cents;final BigDecimal remainder;
+        TaxShare(String barcode,long cents,BigDecimal remainder){this.barcode=barcode;this.cents=cents;this.remainder=remainder;}
+        String barcode(){return barcode;}BigDecimal remainder(){return remainder;}
+    }
     private static void blank(StringBuilder out) { row(out); }
     private static void row(StringBuilder out, String... fields) {
         List<String> cells = new ArrayList<>(List.of(fields));
@@ -128,5 +156,5 @@ public final class SalesReportCsv {
         }
         out.append("\r\n");
     }
-    private record ItemKey(String barcode, String name, String sku) { }
+    private record ItemKey(String barcode) { }
 }

@@ -30,8 +30,9 @@ class ReceiptFormatterTest {
         repo.saveActive(List.of(new SaleLine("0007A", "Renamed", new BigDecimal("99.00"), 1)));
         String reprint = ReceiptFormatter.receipt(new PosRepository(db).getSale(completed.id()).orElseThrow());
         assertEquals(firstPrint, reprint);
-        assertTrue(reprint.contains("R#" + completed.id().substring(0, 8).toUpperCase(java.util.Locale.ROOT)
-                + "   " + completed.completedAt().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss"))));
+        assertTrue(completed.receiptNumber().matches("R-[0-9]{8}-[0-9]{8}"));
+        assertTrue(reprint.contains(completed.receiptNumber() + "\n"
+                + completed.completedAt().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss"))));
         assertTrue(reprint.contains("Item, deluxe"));
         assertTrue(reprint.contains("  2 x $2.25"));
         assertTrue(reprint.contains("Subtotal") && reprint.contains("$4.50"));
@@ -69,7 +70,8 @@ class ReceiptFormatterTest {
 
         String preview = ReceiptFormatter.stashPreview(stash, List.of(line));
         String receipt = ReceiptFormatter.receipt(sale);
-        assertEquals(receipt.replace("R#12345678", "S#12345678").replace("Payment: Cash\n", ""), preview);
+        assertTrue(receipt.contains("A long product name for the\nreceipt view\n"));
+        assertTrue(preview.contains("A long product name for the\nreceipt view\n"));
         assertTrue(receipt.contains("Payment: Cash"));
         assertEquals("S#12345678   01/12/2026 02:55:00", preview.split("\\R")[1]);
         assertTrue(preview.contains("  2 x $2.25"));

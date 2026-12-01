@@ -117,6 +117,16 @@
 }
 .checkout-footer { -fx-border-width: 1 0 0 0; }
 .checkout-total { -fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #174aa8; }
+.checkout-message-scroll {
+    -fx-background-color: #f7f9fc;
+    -fx-background: #f7f9fc;
+    -fx-background-radius: 7;
+    -fx-border-color: #dbe3ed;
+    -fx-border-radius: 7;
+    -fx-border-width: 1;
+    -fx-padding: 5 7;
+}
+.checkout-message-scroll > .viewport { -fx-background-color: #f7f9fc; }
 
 .table-view, .list-view {
     -fx-background-color: #ffffff;
@@ -141,6 +151,10 @@
 .table-row-cell:hover, .list-cell:hover { -fx-background-color: #eff5ff; }
 .table-row-cell:selected, .list-cell:selected { -fx-background-color: #deebff; -fx-text-fill: #153d83; }
 .table-row-cell:selected .label, .list-cell:selected .label { -fx-text-fill: #153d83; }
+.table-row-cell:selected .table-cell {
+    -fx-text-fill: #153d83;
+    -fx-text-background-color: #153d83;
+}
 .table-cell { -fx-padding: 6 8; -fx-border-color: transparent; }
 .list-cell { -fx-padding: 6 8; }
 .table-view .placeholder .label { -fx-text-fill: #718199; }
@@ -169,3 +183,24 @@
 }
 .check-box:selected .box { -fx-background-color: #2563eb; -fx-border-color: #2563eb; }
 .check-box:selected .mark { -fx-background-color: #ffffff; }
+
+.dialog-pane.pos-dialog {
+    -fx-background-color: #f7f9fc;
+    -fx-border-color: #dbe3ed;
+    -fx-border-width: 1;
+    -fx-padding: 16;
+}
+.pos-dialog > .header-panel { -fx-background-color: transparent; -fx-padding: 0 0 12 0; }
+.pos-dialog > .header-panel .label { -fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #16243c; }
+.pos-dialog > .button-bar { -fx-padding: 14 0 0 0; }
+.pos-dialog .dialog-message { -fx-text-fill: #26354c; -fx-padding: 3 5 3 0; }
+.pos-dialog .dialog-message-scroll {
+    -fx-background-color: transparent;
+    -fx-background: transparent;
+    -fx-border-color: transparent;
+}
+.pos-dialog .dialog-message-scroll > .viewport { -fx-background-color: transparent; }
+.pos-dialog .radio-button { -fx-text-fill: #26354c; -fx-padding: 3 5; }
+.pos-dialog .radio-button .radio { -fx-background-color: #ffffff; -fx-border-color: #aebcd0; -fx-border-radius: 50%; }
+.pos-dialog .radio-button:selected .radio { -fx-border-color: #2563eb; }
+.pos-dialog .radio-button:selected .dot { -fx-background-color: #2563eb; }

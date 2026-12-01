@@ -15,12 +15,16 @@ public final class ReceiptFormatter {
     private ReceiptFormatter() {}
 
     public static String receipt(CompletedSale sale) {
-        return formatTransaction("Receipt", sale.id(), sale.completedAt(), sale.lines(),
-                new SaleTotals(sale.subtotal(), sale.gst(), sale.total()), sale.paymentMethod());
+        return receipt(sale, "", "");
+    }
+
+    public static String receipt(CompletedSale sale, String companyName, String gstRegistrationNumber) {
+        return formatTransaction("Receipt", sale.receiptNumber(), sale.completedAt(), sale.lines(),
+                new SaleTotals(sale.subtotal(), sale.gst(), sale.total()), sale.paymentMethod(), companyName, gstRegistrationNumber);
     }
 
     public static String stashPreview(StashRecord stash, List<SaleLine> lines) {
-        return formatTransaction("Stash", stash.id(), stash.createdAt(), lines, SaleTotals.from(lines), null);
+        return formatTransaction("Stash", stash.id(), stash.createdAt(), lines, SaleTotals.from(lines), null, "", "");
     }
 
     static String formatDateTime(LocalDateTime date) {
@@ -28,14 +32,17 @@ public final class ReceiptFormatter {
     }
 
     private static String formatTransaction(String label, String id, LocalDateTime date,
-                                            List<SaleLine> lines, SaleTotals totals, String paymentMethod) {
+                                            List<SaleLine> lines, SaleTotals totals, String paymentMethod,
+                                            String companyName, String gstRegistrationNumber) {
         StringBuilder out = new StringBuilder();
-        String reference = id.substring(0, Math.min(8, id.length())).toUpperCase(Locale.ROOT);
-        String number = (label.equals("Stash") ? "S#" : "R#") + reference;
+        String number = label.equals("Stash") ? "S#" + id.substring(0, Math.min(8, id.length())).toUpperCase(Locale.ROOT) : id;
         String timestamp = formatDateTime(date);
+        if (companyName != null && !companyName.isBlank()) appendName(out, companyName);
+        if (gstRegistrationNumber != null && !gstRegistrationNumber.isBlank()) appendName(out, gstRegistrationNumber);
         out.append(RULE).append('\n');
-        out.append(number).append(" ".repeat(RECEIPT_WIDTH - number.length() - timestamp.length()))
+        if(label.equals("Stash")) out.append(number).append(" ".repeat(RECEIPT_WIDTH - number.length() - timestamp.length()))
                 .append(timestamp).append('\n');
+        else out.append(number).append('\n').append(timestamp).append('\n');
         out.append(RULE).append('\n');
 
         for (SaleLine line : lines) {

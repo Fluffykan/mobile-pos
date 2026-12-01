@@ -15,7 +15,7 @@ final class HistoryFilter {
         String query = receiptNumber.trim().toLowerCase(Locale.ROOT);
         return sales.stream().filter(sale -> {
             LocalDate date = sale.completedAt().toLocalDate();
-            return sale.id().toLowerCase(Locale.ROOT).contains(query)
+            return sale.receiptNumber().toLowerCase(Locale.ROOT).contains(query)
                     && (from == null || !date.isBefore(from))
                     && (to == null || !date.isAfter(to));
         }).toList();

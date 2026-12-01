@@ -51,9 +51,9 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 ### 4. Completing or cancelling a transaction
 
 - The cashier can cancel the current transaction, clearing its items when the customer does not proceed with the purchase.
-- Before closing a transaction, the cashier selects a payment method. The confirmation displays it, and the application saves it with the sale details.
-- Settings manages payment methods. New databases start with Cash, Credit/Debit Card, Paynow QR, and NETS. Names must be unique regardless of case, and at least one method must remain.
-- The application generates a compact, 32-character-wide sales receipt. Its header contains only the receipt number and transaction date and time in `dd/MM/yyyy HH:mm:ss` format, on one line. Each item shows its name, then quantity × unit price and a right-aligned line total. Right-aligned subtotal before tax, GST, final total, and the saved payment method follow. The receipt has no store-name heading or thank-you message. The cashier can print it.
+- Before closing a transaction, the cashier selects a payment method using radio buttons. The confirmation displays it, and the application saves it with the sale details.
+- Settings has separate company-name and GST-registration-number sections for the receipt header, and manages payment methods. New databases start with Cash, Credit/Debit Card, Paynow QR, and NETS. Names must be unique regardless of case, and at least one method must remain.
+- The application generates a compact, 32-character-wide sales receipt. Nonblank configured company name and GST registration number appear at the top, on separate lines, followed by the receipt number and transaction date and time in `dd/MM/yyyy HH:mm:ss` format on separate lines. Receipt numbers have the form `R-ddMMyyyy-XXXXXXXX`; the eight-digit counter starts at `00000000` each local day and remains unique after deletions. Each item shows its name, then quantity × unit price and a right-aligned line total. Right-aligned subtotal before tax, GST, final total, and the saved payment method follow. The receipt has no thank-you message. The cashier can print it.
 
 ### 5. Transaction history
 
@@ -105,18 +105,18 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 ### 4. Cancel or complete a sale
 
 - Provide a cancel action that clears the active transaction without recording a completed sale.
-- Ask the cashier to select a configured payment method, then ask whether to close the transaction while displaying that method, without a separate receipt or transaction review step.
+- Ask the cashier to select a configured payment method with radio buttons, then ask whether to close the transaction while displaying that method, without a separate receipt or transaction review step.
 - When confirmed, record one completed transaction in SQLite with its items, quantities, unit prices, subtotal, GST, total payable, payment method, and completion time. Preserve the item and payment details used at the time of sale even if the source file or payment settings change later.
 - Clear the active transaction after successful completion. A printing failure must not create a duplicate completed sale; the cashier can print the saved receipt again from history.
 - Apart from the items and costs of the transaction, it should also record the date and time at which the transaction was made.
-- Provide a Settings subpage for adding and removing payment methods. Reject blank or case-insensitive duplicate names and prevent removal of the last method. Keep saved payment methods on historical sales after settings changes.
+- Provide separate Settings sections to save the company name and GST registration number used on receipts, plus controls for adding and removing payment methods. Reject blank or case-insensitive duplicate payment names and prevent removal of the last method. Keep saved payment methods on historical sales after settings changes.
 
 ### 5. View and correct transaction history
 
 - Show completed transactions in a split view with the list on the left and the selected sale's receipt under a clear preview heading on the right.
 - Search by receipt number and filter by an inclusive start and end date; allow either date to be empty. A Clear dates button resets both date fields while retaining the receipt-number search. Keep checkbox selections while filters change. Clicking a row previews its receipt independently of checkbox selection.
 - Put a checkbox at the left of each history entry only for bulk deletion. Print receipt uses the currently visible highlighted row and reports an error when no row is highlighted; filtering out that row clears the actionable selection. Checking rows does not change the print target. Show the checked count including rows hidden by filters. Delete selected removes all checked sales, including those hidden by filters; also provide per-entry `×` deletion and a separate Delete all action. Confirm every deletion before changing history and statistics.
-- Generate and print the compact sales receipt for a newly completed transaction or any selected past transaction. Show each item's name, quantity × unit price, and right-aligned line total, then the subtotal before GST, 9% GST, final total (subtotal plus GST), and saved payment method. The header shows only a short receipt number and the transaction date and time on one line, without a store-name heading or thank-you message. Use the same header layout with a stash number for stash previews.
+- Generate and print the compact sales receipt for a newly completed transaction or any selected past transaction. Show each item's name, quantity × unit price, and right-aligned line total, then the subtotal before GST, 9% GST, final total (subtotal plus GST), and saved payment method. The header shows nonblank configured company name and GST registration number above the `R-ddMMyyyy-XXXXXXXX` receipt number and transaction date/time, each on separate lines. Stash previews retain their `S#` identifier and date/time layout. Reprints use the current company and GST settings.
 - Remove deleted transactions' contribution from sales statistics and the cumulative sales summary.
 
 ### 6. Review sales statistics
@@ -140,6 +140,6 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 - Place an Export sales report button beside Print sales summary on the Summary page. Let the cashier choose where to save the CSV, and export the currently selected inclusive date range; either end may be empty.
 - Follow the supplied `sales-report-2026-12-01-to-2026-12-01.csv` section order and field labels: report heading and generation time; `SUMMARY`; `DAY-BY-DAY BREAKDOWN`; `TOP SELLING ITEMS`; `TRANSACTIONS`. Add an `Other` payment column to the daily breakdown for NETS and configured methods other than Cash, Credit/Debit Card, and Paynow QR.
 - Show completed order count, units sold, subtotal before GST, GST collected, total including GST, average total per completed order, and refunded/voided order count. The current application has no refund or void workflow, so refunded/voided count is zero and every exported transaction has `Completed` status.
-- Include daily order count, GST, and total collected by payment category; top-selling item name, saved SKU, quantity, and pre-GST revenue; and each completed transaction's receipt number, date, time, status, exact saved payment-method name, subtotal, GST, and total.
-- Save SKU with future completed sale items so later catalog changes cannot alter historical report rows. Existing sale items whose SKU was not recorded retain a blank SKU after database migration.
+- Include daily order count, GST, and total collected by payment category; top-selling item name, saved barcode, quantity, pre-GST revenue, allocated GST, and total inclusive of GST, grouped by barcode; and each completed transaction's receipt number, date, time, status, exact saved payment-method name, subtotal, GST, and total.
+- Retain saved SKU values for compatibility with existing sales data, but identify and group Top Selling Items by saved barcode. Existing sale items whose SKU was not recorded retain a blank SKU after database migration.
 - Generate the report from remaining completed sales as of export time. Cancelled, stashed, active, and deleted sales do not contribute. A cancelled save or failed file write leaves saved sales unchanged and reports the outcome. Quote CSV fields containing commas, quotes, or line breaks correctly.
