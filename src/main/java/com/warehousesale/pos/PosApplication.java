@@ -30,50 +30,54 @@ public final class PosApplication extends Application {
         try { Path dir=Path.of(System.getProperty("user.home"),".warehouse-sale-pos");Files.createDirectories(dir);repository=new PosRepository(dir.resolve("pos.db"));statistics=new SalesStatistics(repository);service=new SaleService(repository,catalog); }
         catch(Exception e){alert("Database error",e.getMessage());return;}
         checkoutTab=checkoutTab();tabPane=new TabPane(checkoutTab,stashTab(),historyTab(),statsTab(),settingsTab());tabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
-        Scene scene=new Scene(tabPane,1050,700);stage.setTitle("Warehouse Sale POS");stage.setScene(scene);stage.show();refresh();
+        Scene scene=new Scene(tabPane,1050,700);
+        scene.getStylesheets().add(Objects.requireNonNull(getClass().getResource("/com/warehousesale/pos/pos.css")).toExternalForm());
+        stage.setMinWidth(820);stage.setMinHeight(560);stage.setTitle("Warehouse Sale POS");stage.setScene(scene);stage.show();refresh();
     }
     private Tab checkoutTab(){
-        Tab tab=new Tab("Checkout");tab.setOnSelectionChanged(e->{if(tab.isSelected())focusScanner();});BorderPane root=new BorderPane();VBox top=new VBox(8);top.setPadding(new Insets(12));Button choose=new Button("Select product CSV…");choose.setOnAction(e->chooseCsv());catalogStatus=new Label("No product file loaded. Select a CSV to enable scanning.");HBox topRow=new HBox(12,choose,catalogStatus);top.getChildren().add(topRow);scan=new TextField();scan.setPromptText("Scan barcode and press Enter");scan.setOnAction(e->{String code=scan.getText();boolean ok=service.scan(code);message.setText(ok?"Added "+code:"No matching product for barcode: "+code);scan.clear();refresh();focusScanner();});top.getChildren().add(scan);root.setTop(top);
+        Tab tab=new Tab("Checkout");tab.setOnSelectionChanged(e->{if(tab.isSelected())focusScanner();});BorderPane root=new BorderPane();root.getStyleClass().add("page");VBox top=new VBox(8);top.getStyleClass().add("checkout-header");top.setPadding(new Insets(12));top.getChildren().add(sectionHeading("Checkout"));Button choose=new Button("Select product CSV…");choose.setOnAction(e->chooseCsv());catalogStatus=new Label("No product file loaded. Select a CSV to enable scanning.");catalogStatus.getStyleClass().add("muted-text");catalogStatus.setMaxWidth(460);catalogStatus.setTextOverrun(OverrunStyle.ELLIPSIS);FlowPane topRow=actionBar(choose,catalogStatus);top.getChildren().add(topRow);scan=new TextField();scan.getStyleClass().add("scan-field");scan.setPromptText("Scan barcode and press Enter");scan.setOnAction(e->{String code=scan.getText();boolean ok=service.scan(code);message.setText(ok?"Added "+code:"No matching product for barcode: "+code);scan.clear();refresh();focusScanner();});top.getChildren().addAll(new Label("Barcode"),scan);root.setTop(top);
         table=new TableView<>();
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         TableColumn<SaleLine,String> name=new TableColumn<>("Product");
         name.setCellValueFactory(v->new javafx.beans.property.SimpleStringProperty(v.getValue().name()));
-        name.setPrefWidth(340);
+        name.setPrefWidth(220);
         TableColumn<SaleLine,String> barcode=new TableColumn<>("Barcode");
         barcode.setCellValueFactory(v->new javafx.beans.property.SimpleStringProperty(v.getValue().barcode()));
-        barcode.setPrefWidth(180);
+        barcode.setPrefWidth(120);
         TableColumn<SaleLine,String> price=new TableColumn<>("Unit price");
         price.setCellValueFactory(v->new javafx.beans.property.SimpleStringProperty(money(v.getValue().unitPrice())));
-        price.setPrefWidth(110);
+        price.setPrefWidth(90);
         TableColumn<SaleLine,SaleLine> qty=new TableColumn<>("Quantity");
         qty.setCellValueFactory(v->new javafx.beans.property.SimpleObjectProperty<>(v.getValue()));
         qty.setCellFactory(v->quantityCell());
-        qty.setPrefWidth(190);
+        qty.setPrefWidth(155);
         TableColumn<SaleLine,String> lineTotal=new TableColumn<>("Line total");
         lineTotal.setCellValueFactory(v->new javafx.beans.property.SimpleStringProperty(money(v.getValue().lineTotal())));
-        lineTotal.setPrefWidth(110);
+        lineTotal.setPrefWidth(100);
         TableColumn<SaleLine,SaleLine> remove=new TableColumn<>("Remove");
         remove.setCellValueFactory(v->new javafx.beans.property.SimpleObjectProperty<>(v.getValue()));
         remove.setCellFactory(v->new TableCell<>() {
             private final Button button=new Button("×");
-            {button.setAccessibleText("Remove item");button.setOnAction(e->{SaleLine line=getItem();if(line!=null){service.remove(line.barcode());message.setText("Item removed");refresh();focusScanner();}});}
+            {button.getStyleClass().add("icon-danger");button.setAccessibleText("Remove item");button.setOnAction(e->{SaleLine line=getItem();if(line!=null){service.remove(line.barcode());message.setText("Item removed");refresh();focusScanner();}});}
             @Override protected void updateItem(SaleLine line,boolean empty){super.updateItem(line,empty);setGraphic(empty?null:button);}
         });
-        remove.setPrefWidth(80);
+        remove.setPrefWidth(65);
         table.getColumns().addAll(name,barcode,price,qty,lineTotal,remove);
         root.setCenter(table);
 
-        VBox bottom=new VBox(8);bottom.setPadding(new Insets(12));message=new Label("Ready");
+        VBox bottom=new VBox(8);bottom.getStyleClass().add("checkout-footer");bottom.setPadding(new Insets(12));message=new Label("Ready");message.getStyleClass().add("status-text");
         subtotal=new Label();gst=new Label();total=new Label();
-        total.setStyle("-fx-font-size: 22px; -fx-font-weight: bold;");
+        total.getStyleClass().add("checkout-total");
         VBox taxBreakdown=new VBox(4,subtotal,gst);
         taxBreakdown.setAlignment(Pos.CENTER_RIGHT);
         HBox sums=new HBox(28,taxBreakdown,total);
         sums.setAlignment(Pos.CENTER_RIGHT);
-        Button cancel=new Button("Cancel sale");cancel.setOnAction(e->{if(confirm("Cancel sale?","Clear the active sale?")){service.cancel();message.setText("Sale cancelled");refresh();}focusScanner();});
+        Button cancel=new Button("Cancel sale");styleDanger(cancel);cancel.setOnAction(e->{if(confirm("Cancel sale?","Clear the active sale?")){service.cancel();message.setText("Sale cancelled");refresh();}focusScanner();});
         Button stash=new Button("Stash sale");stash.setOnAction(e->{try{service.stash();message.setText("Sale stashed");refresh();}catch(Exception ex){alert("Cannot stash",ex.getMessage());}finally{focusScanner();}});
-        completionButton=new Button("Complete sale");completionButton.setOnAction(e->completeSale());
-        HBox actions=new HBox(10,stash,cancel,completionButton);actions.setAlignment(Pos.CENTER_RIGHT);
+        completionButton=new Button("Complete sale");completionButton.setOnAction(e->completeSale());stylePrimary(completionButton);
+        Region actionSpacer=new Region();HBox.setHgrow(actionSpacer,Priority.ALWAYS);
+        HBox actions=new HBox(10,actionSpacer,stash,cancel,completionButton);actions.setAlignment(Pos.CENTER_RIGHT);
+        message.setMinHeight(24);message.setWrapText(true);
         bottom.getChildren().addAll(message,sums,actions);
         root.setBottom(bottom);tab.setContent(root);return tab;
     }
@@ -110,13 +114,19 @@ public final class PosApplication extends Application {
         List<StashRecord> allStashes=new ArrayList<>();
         Set<String> checkedStashes=new HashSet<>();
         TextArea details=detailsArea();
+        Label checkedCount=new Label();
         TextField search=new TextField();
         search.setPromptText("Search stash number");
+        Runnable updateChecked=()->checkedCount.setText(selectionCount(checkedStashes.size(),
+                (int)list.getItems().stream().filter(s->checkedStashes.contains(s.id())).count(),"stashes"));
         Runnable filter=()->{
             String query=search.getText().trim().toLowerCase(Locale.ROOT);
+            String selectedId=Optional.ofNullable(list.getSelectionModel().getSelectedItem()).map(StashRecord::id).orElse(null);
             list.getItems().setAll(allStashes.stream()
                     .filter(sale->sale.id().toLowerCase(Locale.ROOT).contains(query)).toList());
-            details.clear();
+            StashRecord stillVisible=list.getItems().stream().filter(sale->sale.id().equals(selectedId)).findFirst().orElse(null);
+            if(stillVisible==null)list.getSelectionModel().clearSelection();else list.getSelectionModel().select(stillVisible);
+            updateChecked.run();
         };
         search.textProperty().addListener((obs,oldValue,newValue)->filter.run());
         Runnable reload=()->{checkedStashes.clear();allStashes.clear();allStashes.addAll(repository.listStashes());filter.run();};
@@ -129,12 +139,17 @@ public final class PosApplication extends Application {
             private final Label summary=new Label();
             private final Button remove=new Button("×");
             private final HBox row=new HBox(8,checkbox,summary,remove);
+            private StashRecord selectionBeforeCheck;
+            private boolean pointerSelectionCaptured;
             {HBox.setHgrow(summary,Priority.ALWAYS);summary.setMaxWidth(Double.MAX_VALUE);
-                checkbox.setAccessibleText("Select stash for resume or deletion");
+                checkbox.setAccessibleText("Select stash for deletion");
+                checkbox.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED,e->{selectionBeforeCheck=list.getSelectionModel().getSelectedItem();pointerSelectionCaptured=true;});
                 checkbox.setOnAction(e->{StashRecord sale=getItem();if(sale!=null){
                     if(checkbox.isSelected())checkedStashes.add(sale.id());else checkedStashes.remove(sale.id());
+                    if(pointerSelectionCaptured){if(selectionBeforeCheck==null)list.getSelectionModel().clearSelection();else list.getSelectionModel().select(selectionBeforeCheck);pointerSelectionCaptured=false;}
+                    updateChecked.run();
                 }});
-                remove.setAccessibleText("Delete stash");
+                remove.getStyleClass().add("icon-danger");remove.setAccessibleText("Delete stash");
                 remove.setOnAction(e->{StashRecord sale=getItem();if(sale!=null)deleteStashes(List.of(sale.id()),reload);});}
             @Override protected void updateItem(StashRecord sale,boolean empty){super.updateItem(sale,empty);
                 if(empty||sale==null){setGraphic(null);return;}
@@ -143,37 +158,34 @@ public final class PosApplication extends Application {
                 setGraphic(row);
             }
         });
-        Button resume=new Button("Resume selected");
+        Label actionMessage=new Label();actionMessage.getStyleClass().add("status-text");actionMessage.setWrapText(true);
+        Button resume=new Button("Resume selected");stylePrimary(resume);
         resume.setOnAction(e->{
-            if(checkedStashes.size()!=1){
-                error("Cannot resume",checkedStashes.isEmpty()
-                        ?"Check one stashed sale to resume."
-                        :"Only one stashed sale can be resumed at a time. Uncheck the others.");
-                return;
-            }
-            String id=checkedStashes.iterator().next();
+            StashRecord selected=list.getSelectionModel().getSelectedItem();if(selected==null){actionMessage.setText("Select a visible stash to resume.");return;}
+            String id=selected.id();
             try{repository.resumeStash(id);service=new SaleService(repository,catalog);refresh();message.setText("Stashed sale resumed");tabPane.getSelectionModel().select(checkoutTab);focusScanner();reload.run();}
-            catch(Exception ex){alert("Cannot resume",ex.getMessage());}
+            catch(Exception ex){actionMessage.setText(ex.getMessage());}
         });
-        Button deleteSelected=new Button("Delete selected");
-        deleteSelected.setOnAction(e->{List<String> ids=allStashes.stream().map(StashRecord::id).filter(checkedStashes::contains).toList();deleteStashes(ids,reload);});
-        Button deleteAll=new Button("Delete all");
-        deleteAll.setOnAction(e->{List<String> ids=allStashes.stream().map(StashRecord::id).toList();deleteStashes(ids,reload);});
+        Button deleteSelected=new Button("Delete selected");styleDanger(deleteSelected);
+        deleteSelected.setOnAction(e->{List<String> ids=allStashes.stream().map(StashRecord::id).filter(checkedStashes::contains).toList();deleteStashes(ids,reload,"Delete all "+ids.size()+" checked stashes, including any hidden by search?");});
+        Button deleteAll=new Button("Delete all");styleDanger(deleteAll);
+        deleteAll.setOnAction(e->{List<String> ids=allStashes.stream().map(StashRecord::id).toList();deleteStashes(ids,reload,"Delete every saved stash, regardless of search?");});
         Button refresh=new Button("Refresh");refresh.setOnAction(e->reload.run());
-        VBox left=new VBox(10,new HBox(8,resume,deleteSelected,deleteAll,refresh),list);
+        checkedCount.getStyleClass().add("muted-text");VBox left=new VBox(10,actionBar(resume,deleteSelected,deleteAll,refresh),actionMessage,checkedCount,list);
         VBox.setVgrow(list,Priority.ALWAYS);
-        BorderPane page=new BorderPane();
+        BorderPane page=new BorderPane();page.getStyleClass().add("page");
         HBox searchBar=new HBox(8,new Label("Stash number"),search);
         searchBar.setAlignment(Pos.CENTER_LEFT);
         searchBar.setPadding(new Insets(12,12,0,12));
         HBox.setHgrow(search,Priority.ALWAYS);
-        page.setTop(searchBar);
-        page.setCenter(splitPage(left,details));
+        Label pageHeading=sectionHeading("Stashed sales");pageHeading.getStyleClass().add("inset-heading");
+        page.setTop(new VBox(2,pageHeading,searchBar));
+        page.setCenter(splitPage(left,previewPane("Stash preview",details)));
         tab.setContent(page);return tab;
     }
-    private void deleteStashes(List<String> ids,Runnable reload){
+    private void deleteStashes(List<String> ids,Runnable reload){deleteStashes(ids,reload,ids.size()==1?"Delete this stashed sale?":"Delete all "+ids.size()+" checked stashes, including those hidden by search?");}
+    private void deleteStashes(List<String> ids,Runnable reload,String prompt){
         if(ids.isEmpty())return;
-        String prompt=ids.size()==1?"Delete this stashed sale?":"Delete "+ids.size()+" stashed sales?";
         if(!confirm("Delete stashed sales?",prompt))return;
         try{repository.deleteStashes(ids);reload.run();}catch(Exception ex){alert("Cannot delete stashed sales",ex.getMessage());}
     }
@@ -183,15 +195,21 @@ public final class PosApplication extends Application {
         List<CompletedSale> allSales=new ArrayList<>();
         Set<String> checkedSales=new HashSet<>();
         TextArea details=detailsArea();
+        Label checkedCount=new Label();
         TextField search=new TextField();search.setPromptText("Search receipt number");
         DatePicker from=new DatePicker(),to=new DatePicker();
-        Label filterError=new Label();filterError.setStyle("-fx-text-fill: #b00020;");
+        Label filterError=new Label();filterError.getStyleClass().add("error-text");
+        Runnable updateChecked=()->checkedCount.setText(selectionCount(checkedSales.size(),
+                (int)list.getItems().stream().filter(s->checkedSales.contains(s.id())).count(),"receipts"));
         Runnable filter=()->{
+            String selectedId=Optional.ofNullable(list.getSelectionModel().getSelectedItem()).map(CompletedSale::id).orElse(null);
             try{
                 list.getItems().setAll(HistoryFilter.apply(allSales,search.getText(),from.getValue(),to.getValue()));
                 filterError.setText("");
             }catch(IllegalArgumentException ex){list.getItems().clear();filterError.setText(ex.getMessage());}
-            details.clear();
+            CompletedSale stillVisible=list.getItems().stream().filter(sale->sale.id().equals(selectedId)).findFirst().orElse(null);
+            if(stillVisible==null)list.getSelectionModel().clearSelection();else list.getSelectionModel().select(stillVisible);
+            updateChecked.run();
         };
         search.textProperty().addListener((obs,oldValue,newValue)->filter.run());
         from.valueProperty().addListener((obs,oldValue,newValue)->filter.run());
@@ -202,12 +220,17 @@ public final class PosApplication extends Application {
             private final Label summary=new Label();
             private final Button remove=new Button("×");
             private final HBox row=new HBox(8,checkbox,summary,remove);
+            private CompletedSale selectionBeforeCheck;
+            private boolean pointerSelectionCaptured;
             {HBox.setHgrow(summary,Priority.ALWAYS);summary.setMaxWidth(Double.MAX_VALUE);
-                checkbox.setAccessibleText("Select receipt for printing or deletion");
+                checkbox.setAccessibleText("Select receipt for deletion");
+                checkbox.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED,e->{selectionBeforeCheck=list.getSelectionModel().getSelectedItem();pointerSelectionCaptured=true;});
                 checkbox.setOnAction(e->{CompletedSale sale=getItem();if(sale!=null){
                     if(checkbox.isSelected())checkedSales.add(sale.id());else checkedSales.remove(sale.id());
+                    if(pointerSelectionCaptured){if(selectionBeforeCheck==null)list.getSelectionModel().clearSelection();else list.getSelectionModel().select(selectionBeforeCheck);pointerSelectionCaptured=false;}
+                    updateChecked.run();
                 }});
-                remove.setAccessibleText("Delete completed sale");
+                remove.getStyleClass().add("icon-danger");remove.setAccessibleText("Delete completed sale");
                 remove.setOnAction(e->{CompletedSale sale=getItem();if(sale!=null)deleteSales(List.of(sale.id()),reload);});}
             @Override protected void updateItem(CompletedSale sale,boolean empty){super.updateItem(sale,empty);
                 if(empty||sale==null){setGraphic(null);return;}
@@ -219,41 +242,45 @@ public final class PosApplication extends Application {
         list.getSelectionModel().selectedItemProperty().addListener((obs,oldSale,sale)->details.setText(sale==null?"":ReceiptFormatter.receipt(sale)));
         tab.setOnSelectionChanged(e->{if(tab.isSelected())reload.run();});
         Button refresh=new Button("Refresh");refresh.setOnAction(e->reload.run());
-        Button print=new Button("Print receipt");print.setOnAction(e->{
-            if(checkedSales.size()!=1){error("Cannot print receipt",checkedSales.isEmpty()
-                    ?"Check one receipt to print."
-                    :"Only one receipt can be printed at a time. Uncheck the others.");return;}
-            allSales.stream().filter(sale->checkedSales.contains(sale.id())).findFirst()
-                    .ifPresent(sale->printText(ReceiptFormatter.receipt(sale)));
-        });
-        Button deleteSelected=new Button("Delete selected");
-        deleteSelected.setOnAction(e->deleteSales(allSales.stream().map(CompletedSale::id).filter(checkedSales::contains).toList(),reload));
-        Button deleteAll=new Button("Delete all");
-        deleteAll.setOnAction(e->deleteSales(allSales.stream().map(CompletedSale::id).toList(),reload));
-        VBox left=new VBox(10,new HBox(8,print,deleteSelected,deleteAll,refresh),list);VBox.setVgrow(list,Priority.ALWAYS);
-        BorderPane page=new BorderPane();
+        Label actionMessage=new Label();actionMessage.getStyleClass().add("status-text");actionMessage.setWrapText(true);
+        Button print=new Button("Print receipt");stylePrimary(print);
+        print.setOnAction(e->{CompletedSale selected=list.getSelectionModel().getSelectedItem();
+            if(selected==null){actionMessage.setText("Select a visible receipt to print.");return;}
+            actionMessage.setText("");printText(ReceiptFormatter.receipt(selected));});
+        Button deleteSelected=new Button("Delete selected");styleDanger(deleteSelected);
+        deleteSelected.setOnAction(e->{List<String> ids=allSales.stream().map(CompletedSale::id).filter(checkedSales::contains).toList();deleteSales(ids,reload,"Delete all "+ids.size()+" checked sales, including any hidden by filters? This will change statistics.");});
+        Button deleteAll=new Button("Delete all");styleDanger(deleteAll);
+        deleteAll.setOnAction(e->deleteSales(allSales.stream().map(CompletedSale::id).toList(),reload,"Delete every completed sale, regardless of filters? This will change statistics."));
+        checkedCount.getStyleClass().add("muted-text");VBox left=new VBox(10,actionBar(print,deleteSelected,deleteAll,refresh),actionMessage,checkedCount,list);VBox.setVgrow(list,Priority.ALWAYS);
+        BorderPane page=new BorderPane();page.getStyleClass().add("page");
         Button clearDates=new Button("Clear dates");
         clearDates.setOnAction(e->{from.setValue(null);to.setValue(null);});
-        HBox filters=new HBox(8,new Label("Receipt number"),search,new Label("From"),from,new Label("To"),to,clearDates);
-        filters.setAlignment(Pos.CENTER_LEFT);filters.setPadding(new Insets(12,12,0,12));HBox.setHgrow(search,Priority.ALWAYS);
-        page.setTop(new VBox(4,filters,filterError));page.setCenter(splitPage(left,details));
+        FlowPane filters=actionBar(new Label("Receipt number"),search,new Label("From"),from,new Label("To"),to,clearDates);
+        filters.setPadding(new Insets(12,12,0,12));
+        Label pageHeading=sectionHeading("History");pageHeading.getStyleClass().add("inset-heading");
+        page.setTop(new VBox(4,pageHeading,filters,filterError));page.setCenter(splitPage(left,previewPane("Receipt preview",details)));
         tab.setContent(page);return tab;
     }
     private void deleteSales(List<String> ids,Runnable reload){
+        deleteSales(ids,reload,ids.size()==1?"Delete this completed sale? This will change statistics.":"Delete all "+ids.size()+" checked sales, including those hidden by filters? This will change statistics.");
+    }
+    private void deleteSales(List<String> ids,Runnable reload,String prompt){
         if(ids.isEmpty())return;
-        String prompt=ids.size()==1?"Delete this completed sale?":"Delete "+ids.size()+" completed sales?";
-        if(!confirm("Delete completed sales?",prompt+" This removes them from history and statistics."))return;
+        if(!confirm("Delete completed sales?",prompt))return;
         try{repository.deleteSales(ids);reload.run();}catch(Exception ex){alert("Cannot delete completed sales",ex.getMessage());}
     }
-    private TextArea detailsArea(){TextArea area=new TextArea();area.setEditable(false);area.setWrapText(false);area.setStyle("-fx-font-family: 'Consolas'; -fx-font-size: 14px;");area.setPromptText("Select a transaction to view its details");return area;}
+    private TextArea detailsArea(){TextArea area=new TextArea();area.setEditable(false);area.setWrapText(false);area.getStyleClass().add("receipt-preview");area.setPromptText("Select a transaction to view its details");return area;}
     private SplitPane splitPage(Node left,Node right){SplitPane pane=new SplitPane(left,right);pane.setDividerPositions(0.5);pane.setPadding(new Insets(12));return pane;}
     private Tab statsTab(){
         Tab tab=new Tab("Summary");
-        VBox box=new VBox(12);box.setPadding(new Insets(16));
+        VBox box=new VBox(12);box.getStyleClass().add("page");box.setPadding(new Insets(16));
         DatePicker from=new DatePicker(),to=new DatePicker();
         Label status=new Label();
-        status.setStyle("-fx-text-fill: #b00020;");
+        status.getStyleClass().add("error-text");
+        Label period=new Label();
+        Label transactionMetric=new Label(),revenueMetric=new Label(),gstMetric=new Label(),collectedMetric=new Label();
         TableView<ItemRanking> items=new TableView<>();
+        items.setPlaceholder(new Label("No completed sales match this period."));
         TableColumn<ItemRanking,String> name=new TableColumn<>("Product name");
         name.setCellValueFactory(v->new javafx.beans.property.SimpleStringProperty(v.getValue().name()));
         name.setPrefWidth(360);
@@ -270,25 +297,19 @@ public final class PosApplication extends Application {
         items.getColumns().addAll(name,quantity,revenue);
         items.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         items.getSortOrder().add(revenue);revenue.setSortType(TableColumn.SortType.DESCENDING);
-        Label revenueTotal=new Label(),gstTotal=new Label(),collectedTotal=new Label();
-        VBox totals=new VBox(2,
-                summaryTotalRow("Total revenue before GST",revenueTotal,name,quantity,revenue),
-                summaryTotalRow("Total GST collected",gstTotal,name,quantity,revenue),
-                summaryTotalRow("Total amount collected",collectedTotal,name,quantity,revenue));
-        totals.setStyle("-fx-border-color: #cccccc transparent transparent transparent; -fx-padding: 8 0 0 0;");
         Runnable reload=()->{
             try{
                 SalesSummary summary=statistics.summary(from.getValue(),to.getValue());
                 StatsSnapshot amount=summary.totals();
-                revenueTotal.setText(money(amount.subtotal()));
-                gstTotal.setText(money(amount.gst()));
-                collectedTotal.setText(money(amount.total()));
-                status.setStyle("-fx-text-fill: #333333;");
-                status.setText("Transactions: "+amount.transactionCount());
+                transactionMetric.setText(Integer.toString(amount.transactionCount()));
+                revenueMetric.setText(money(amount.subtotal()));gstMetric.setText(money(amount.gst()));collectedMetric.setText(money(amount.total()));
+                period.setText(summaryPeriod(summary.from(),summary.to()));
+                status.setText("");
                 items.getItems().setAll(summary.items());items.sort();
             }catch(IllegalArgumentException ex){
-                revenueTotal.setText("");gstTotal.setText("");collectedTotal.setText("");items.getItems().clear();
-                status.setStyle("-fx-text-fill: #b00020;");status.setText(ex.getMessage());
+                items.getItems().clear();
+                transactionMetric.setText("—");revenueMetric.setText("—");gstMetric.setText("—");collectedMetric.setText("—");
+                period.setText("Invalid date range");status.setText(ex.getMessage());
             }
         };
         from.valueProperty().addListener((obs,oldValue,newValue)->reload.run());
@@ -299,13 +320,13 @@ public final class PosApplication extends Application {
         Button print=new Button("Print sales summary");print.setOnAction(e->{
             try{
                 SalesSummary summary=statistics.summary(from.getValue(),to.getValue());
-                String period=summary.from()==null&&summary.to()==null?"all transactions"
+                String printPeriod=summary.from()==null&&summary.to()==null?"all transactions"
                         :"from "+summaryPeriodDate(summary.from())+" to "+summaryPeriodDate(summary.to());
-                if(confirm("Print sales summary?","Print the sales summary for "+period+"?"))
+                if(confirm("Print sales summary?","Print the sales summary for "+printPeriod+"?"))
                     printText(ReceiptFormatter.summary(summary));
             }catch(IllegalArgumentException ex){error("Invalid date range",ex.getMessage());}
         });
-        Button export=new Button("Export sales report");export.setOnAction(e->{
+        Button export=new Button("Export sales report");stylePrimary(export);export.setOnAction(e->{
             try{
                 SalesSummary summary=statistics.summary(from.getValue(),to.getValue());
                 FileChooser chooser=new FileChooser();chooser.setTitle("Save sales report CSV");
@@ -319,27 +340,43 @@ public final class PosApplication extends Application {
             }catch(IllegalArgumentException ex){error("Invalid date range",ex.getMessage());}
             catch(IOException ex){error("Could not save sales report",ex.getMessage());}
         });
-        HBox dates=new HBox(8,new Label("From"),from,new Label("To"),to,today,all,refresh);
-        dates.setAlignment(Pos.CENTER_LEFT);
-        box.getChildren().addAll(dates,status,new Label("Item sales summary"),items,totals,new HBox(8,print,export));
+        HBox reportActions=new HBox(8,print,export);
+        period.getStyleClass().add("period-text");FlowPane dates=actionBar(new Label("From"),from,new Label("To"),to,today,all,refresh,reportActions,period);
+        FlowPane metrics=actionBar(metricCard("Transactions",transactionMetric),metricCard("Revenue before GST",revenueMetric),
+                metricCard("GST collected",gstMetric),metricCard("Amount collected",collectedMetric));
+        status.setWrapText(true);
+        box.getChildren().addAll(sectionHeading("Sales summary"),dates,status,metrics,sectionHeading("Item sales summary"),items);
         VBox.setVgrow(items,Priority.ALWAYS);
         tab.setContent(box);tab.setOnSelectionChanged(e->{if(tab.isSelected())reload.run();});reload.run();return tab;
     }
-    private HBox summaryTotalRow(String title,Label amount,TableColumn<?,?> name,
-                                 TableColumn<?,?> quantity,TableColumn<?,?> revenue){
-        Label label=new Label(title);
-        label.prefWidthProperty().bind(name.widthProperty().add(quantity.widthProperty()));
-        label.setAlignment(Pos.CENTER_RIGHT);
-        amount.prefWidthProperty().bind(revenue.widthProperty());
-        amount.setAlignment(Pos.CENTER_RIGHT);
-        return new HBox(label,amount);
-    }
     private static String summaryPeriodDate(LocalDate date){return date==null?"all dates":date.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));}
-    private void chooseCsv(){FileChooser fc=new FileChooser();fc.setTitle("Select product CSV");fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV files","*.csv"));java.io.File f=fc.showOpenDialog(stage);if(f==null)return;try{CatalogLoadResult result=new CsvCatalogLoader().load(f.toPath());if(!result.usable()){alert("CSV has no usable products",String.join("\n",result.diagnostics()));return;}catalog=result.products();source=f.toPath();service=new SaleService(repository,catalog);catalogStatus.setText("Loaded "+source+" · "+catalog.size()+" products");String d=result.diagnostics().isEmpty()?"No row issues":String.join("\n",result.diagnostics());message.setText("Catalog loaded. "+d);refresh();focusScanner();}catch(IOException ex){alert("Could not load CSV",ex.getMessage());}}
+    private static String summaryPeriod(LocalDate from,LocalDate to){
+        if(LocalDate.now().equals(from)&&LocalDate.now().equals(to))return "Period: Today ("+summaryPeriodDate(from)+")";
+        if(from==null&&to==null)return "Period: all transactions";
+        if(from==null)return "Period: through "+summaryPeriodDate(to);
+        if(to==null)return "Period: from "+summaryPeriodDate(from);
+        return "Period: "+summaryPeriodDate(from)+" to "+summaryPeriodDate(to);
+    }
+    private static String selectionCount(int selected,int visible,String noun){
+        int hidden=selected-visible;
+        return selected+" "+noun+" checked for deletion"+(hidden>0?" ("+hidden+" hidden by filters)":"");
+    }
+    private static Label sectionHeading(String title){Label label=new Label(title);
+        label.getStyleClass().add("section-heading");return label;}
+    private static void stylePrimary(Button button){button.getStyleClass().add("primary-button");}
+    private static void styleDanger(Button button){button.getStyleClass().add("danger-button");}
+    private static FlowPane actionBar(Node... controls){FlowPane bar=new FlowPane(8,8,controls);bar.setAlignment(Pos.CENTER_LEFT);return bar;}
+    private static VBox previewPane(String title,TextArea details){VBox pane=new VBox(8,sectionHeading(title),details);pane.getStyleClass().add("preview-pane");
+        VBox.setVgrow(details,Priority.ALWAYS);return pane;}
+    private static VBox metricCard(String title,Label value){Label heading=new Label(title);
+        heading.getStyleClass().add("metric-label");value.getStyleClass().add("metric-value");
+        VBox card=new VBox(4,heading,value);card.setMinWidth(175);
+        card.getStyleClass().add("metric-card");return card;}
+    private void chooseCsv(){FileChooser fc=new FileChooser();fc.setTitle("Select product CSV");fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV files","*.csv"));java.io.File f=fc.showOpenDialog(stage);if(f==null)return;try{CatalogLoadResult result=new CsvCatalogLoader().load(f.toPath());if(!result.usable()){alert("CSV has no usable products",String.join("\n",result.diagnostics()));return;}catalog=result.products();source=f.toPath();service=new SaleService(repository,catalog);catalogStatus.setText("Loaded "+source.getFileName()+" · "+catalog.size()+" products");catalogStatus.setTooltip(new Tooltip(source.toString()));String d=result.diagnostics().isEmpty()?"No row issues":String.join("\n",result.diagnostics());message.setText("Catalog loaded. "+d);refresh();focusScanner();}catch(IOException ex){alert("Could not load CSV",ex.getMessage());}}
     private Tab settingsTab(){
         Tab tab=new Tab("Settings");
-        VBox page=new VBox(12);page.setPadding(new Insets(16));
-        Label heading=new Label("Payment methods");heading.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
+        VBox page=new VBox(12);page.getStyleClass().add("page");page.setPadding(new Insets(16));
+        Label heading=sectionHeading("Settings"),methodsHeading=sectionHeading("Payment methods");
         Label guidance=new Label("Choose which payment methods are available when completing a sale.");
         ListView<String> methods=new ListView<>();methods.setPrefHeight(220);
         TextField name=new TextField();name.setPromptText("New payment method");name.setPrefWidth(260);
@@ -347,11 +384,20 @@ public final class PosApplication extends Application {
         Runnable reload=()->methods.getItems().setAll(repository.listPaymentMethods());
         add.setOnAction(e->{try{repository.addPaymentMethod(name.getText());name.clear();reload.run();}catch(Exception ex){error("Cannot add payment method",ex.getMessage());}});
         name.setOnAction(e->add.fire());
-        Button remove=new Button("Remove selected");
-        remove.disableProperty().bind(methods.getSelectionModel().selectedItemProperty().isNull());
+        Button remove=new Button("Remove selected");styleDanger(remove);
+        remove.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(
+                ()->methods.getSelectionModel().getSelectedItem()==null||methods.getItems().size()<=1,
+                methods.getSelectionModel().selectedItemProperty(),methods.getItems()));
+        Label removeHint=new Label("Select a payment method to remove it.");removeHint.getStyleClass().add("muted-text");
+        Runnable updateRemoveHint=()->{String selected=methods.getSelectionModel().getSelectedItem();
+            removeHint.setText(methods.getItems().size()<=1?"At least one payment method must remain."
+                    :selected==null?"Select a payment method to remove it.":"Selected: "+selected);};
+        methods.getSelectionModel().selectedItemProperty().addListener((obs,oldValue,selected)->updateRemoveHint.run());
+        methods.getItems().addListener((javafx.collections.ListChangeListener<String>)change->updateRemoveHint.run());
         remove.setOnAction(e->{String selected=methods.getSelectionModel().getSelectedItem();if(selected==null)return;
+            if(!confirm("Remove payment method?","Remove "+selected+" from available payment methods?"))return;
             try{repository.deletePaymentMethod(selected);reload.run();}catch(Exception ex){error("Cannot remove payment method",ex.getMessage());}});
-        page.getChildren().addAll(heading,guidance,methods,new HBox(8,name,add,remove));
+        page.getChildren().addAll(heading,guidance,actionBar(name,add),methodsHeading,methods,removeHint,remove);
         tab.setContent(page);tab.setOnSelectionChanged(e->{if(tab.isSelected())reload.run();});reload.run();return tab;
     }
     private Optional<String> selectPaymentMethod(){

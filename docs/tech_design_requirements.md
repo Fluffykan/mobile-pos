@@ -30,6 +30,15 @@
 - Show each receipt item's name, unit price, quantity, and line total, followed by the subtotal before GST, 9% GST, and final total. Include the transaction date and time.
 - Generate receipts and the sales summary from locally stored transaction data so printing works offline.
 
+### Desktop interface
+
+- Keep the barcode input ready for scanner use after routine checkout actions. Show scan success or failure feedback that remains readable when focus returns to that input. Display the selected catalog's filename and usable product count compactly, with the complete path available on demand.
+- Make Complete sale the prominent checkout action and keep Cancel sale separate from it. In Stashed sales, the highlighted visible row controls preview and Resume selected. In History, the highlighted visible row controls receipt preview and Print receipt. If a filter hides that row, clear the actionable row selection. Checkboxes on those pages select only for bulk deletion; show a checked count that includes checked rows hidden by filters.
+- Keep Delete selected and Delete all separate on Stashed sales and History. Delete all covers every saved entry in that page, regardless of filtering. Preserve the existing confirmation requirement for every delete path.
+- Put Summary transaction count, pre-GST revenue, GST, and total collected above the item table. Keep date filters and an active-period description near Print sales summary and Export sales report. Show a no-sales empty state and inline reversed-range feedback; invalid ranges cannot be printed or exported.
+- Put the Settings add field and Add action above the payment-method list. Confirm Remove selected and explain on the page when it is disabled because no method is selected or only one remains.
+- Use a consistent heading, filter, content, and action structure across tabs. Reflow or wrap toolbars so their controls remain visible and usable at the supported minimum window size. Use consistent typography, spacing, action emphasis, and status/error feedback.
+
 ### CSV sales report
 
 - Provide a save-file dialog from the Summary page, with an export button beside Print sales summary. Export the same inclusive local-date range currently selected there, including open-ended ranges.
