@@ -56,10 +56,23 @@ class PosUiRefreshTest {
     @BeforeAll
     static void startToolkit() throws Exception {
         CompletableFuture<Void> ready = new CompletableFuture<>();
-        Platform.startup(() -> {
-            Platform.setImplicitExit(false);
-            ready.complete(null);
-        });
+        Runnable verifyFxThread = () -> {
+            try {
+                assertTrue(Platform.isFxApplicationThread(), "JavaFX setup must run on the application thread");
+                Platform.setImplicitExit(false);
+                ready.complete(null);
+            } catch (Throwable failure) {
+                ready.completeExceptionally(failure);
+            }
+        };
+        try {
+            Platform.startup(verifyFxThread);
+        } catch (IllegalStateException alreadyStarted) {
+            if (!"Toolkit already initialized".equals(alreadyStarted.getMessage())) {
+                throw alreadyStarted;
+            }
+            Platform.runLater(verifyFxThread);
+        }
         ready.get(15, TimeUnit.SECONDS);
     }
 
