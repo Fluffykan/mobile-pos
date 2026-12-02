@@ -39,11 +39,15 @@ class ReceiptQrWidthTest {
         Path db = home.resolve(".warehouse-sale-pos/pos.db");
         Files.createDirectories(db.getParent());
         PosRepository repo = new PosRepository(db);
+        CompletedSale noUen = repo.complete(List.of(
+                new SaleLine("N", "No UEN", new BigDecimal("1.00"), 1)), "Paynow QR");
         repo.saveSetting("paynow_uen", "201912345Z");
         CompletedSale paynow = repo.complete(List.of(
                 new SaleLine("A", "Item", new BigDecimal("10.00"), 1)), "Paynow QR");
         CompletedSale cash = repo.complete(List.of(
                 new SaleLine("B", "Other", new BigDecimal("2.00"), 1)), "Cash");
+        CompletedSale zeroTotal = repo.complete(List.of(
+                new SaleLine("Z", "Free", BigDecimal.ZERO, 1)), "Paynow QR");
 
         ensureToolkit();
         String priorHome = System.getProperty("user.home");
@@ -78,11 +82,22 @@ class ReceiptQrWidthTest {
                         qr.localToScene(0, 0).getX(), 1.0,
                         "QR should start at the receipt text, not the preview pane edge");
 
+                for (CompletedSale withoutQr : List.of(cash, noUen, zeroTotal)) {
+                    list.getSelectionModel().select(list.getItems().stream()
+                            .map(CompletedSale.class::cast).map(CompletedSale::id).toList().indexOf(withoutQr.id()));
+                    tabs.applyCss();
+                    tabs.layout();
+                    assertTrue(qr.getImage() == null, withoutQr.paymentMethod() + " should have no QR graphic");
+                    assertTrue(!qr.isManaged() || qr.getBoundsInLocal().getHeight() <= PIXEL_TOLERANCE,
+                            withoutQr.paymentMethod() + " should have no QR-size placeholder");
+                }
                 list.getSelectionModel().select(list.getItems().stream()
-                        .map(CompletedSale.class::cast).map(CompletedSale::id).toList().indexOf(cash.id()));
-                assertTrue(qr.getImage() == null, "Other payment methods have no QR graphic");
-                assertEquals(0, qr.getBoundsInLocal().getHeight(), PIXEL_TOLERANCE,
-                        "Ineligible receipts should have no QR-size placeholder");
+                        .map(CompletedSale.class::cast).map(CompletedSale::id).toList().indexOf(paynow.id()));
+                tabs.applyCss();
+                tabs.layout();
+                assertTrue(qr.getImage() != null, "Returning to an eligible sale should restore its QR");
+                assertEquals(rowWidth(receipt.getFont()), qr.getFitWidth(), PIXEL_TOLERANCE);
+                assertTrue(qr.isManaged(), "Eligible QR should occupy the receipt preview");
                 return null;
             });
         } finally {

@@ -90,8 +90,10 @@ class CsvCatalogLoaderTest {
     }
 
     @Test // POS-CAT-002, POS-CAT-003
-    void importsSuppliedPriceListTemplate() throws IOException {
-        CatalogLoadResult loaded = loader.load(Path.of("PRice List Template.csv"));
+    void importsTemplateShapeWithoutExternalFixture() throws IOException {
+        CatalogLoadResult loaded = loader.load(csv("Name,Price,Barcode,SKU,Category,Stock,Taxable\n"
+                + "Anusol Natural Cream 30g,33.00,5010724539316,A1,Health,5,yes\n"
+                + "Gullon Zero\u00a0Choc Chip 75g,2.50,8410376064070,A2,Food,8,no\n"));
         assertTrue(loaded.usable());
         assertEquals("Anusol Natural Cream 30g", loaded.products().get("5010724539316").name());
         assertEquals("Gullon Zero\u00a0Choc Chip 75g", loaded.products().get("8410376064070").name());

@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -17,7 +18,7 @@ public final class SalesReportCsv {
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d/M/yyyy", Locale.ENGLISH);
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ENGLISH);
-    private static final int WIDTH = 9;
+    private static final int WIDTH = 21;
 
     private SalesReportCsv() { }
 
@@ -29,8 +30,11 @@ public final class SalesReportCsv {
                 .sorted(Comparator.comparing(CompletedSale::completedAt).thenComparing(CompletedSale::receiptNumber))
                 .toList();
         StringBuilder out = new StringBuilder();
+        StringBuilder transactions = new StringBuilder();
         row(out, "Sales Report " + titleDate(summary.from()) + " to " + titleDate(summary.to()));
         row(out, "Generated At", summary.generatedAt().toLocalDate().format(DATE), summary.generatedAt().format(TIME));
+        rightRow(transactions, "TRANSACTIONS");
+        rightRow(transactions, "Receipt Number","Date","Time","Status","Payment Method","Item","Unit Price","Quantity","Subtotal","Tax","Total");
         blank(out);
 
         BigDecimal subtotal = sum(sales, CompletedSale::subtotal);
@@ -88,14 +92,17 @@ public final class SalesReportCsv {
                 });
         blank(out);
 
-        row(out, "TRANSACTIONS");
-        row(out, "Receipt Number", "Date", "Time", "Status", "Payment Method", "Subtotal", "Tax", "Total");
         for (CompletedSale sale : sales) {
-            row(out, sale.receiptNumber(), sale.completedAt().toLocalDate().format(DATE),
-                    sale.completedAt().format(TIME), "Completed", sale.paymentMethod(),
-                    money(sale.subtotal()), money(sale.gst()), money(sale.total()));
+            for (int i=0; i<sale.lines().size(); i++) {
+                SaleLine line=sale.lines().get(i);
+                String[] item = {line.name(), money(line.unitPrice()), Integer.toString(line.quantity())};
+                if (i==0) rightRow(transactions,sale.receiptNumber(),
+                        sale.completedAt().toLocalDate().format(DATE),sale.completedAt().format(TIME),
+                        "Completed",sale.paymentMethod(),item[0],item[1],item[2],money(sale.subtotal()),money(sale.gst()),money(sale.total()));
+                else rightRow(transactions,"","","","","",item[0],item[1],item[2],"","","");
+            }
         }
-        return out.toString();
+        return mergeColumns(out.toString(),transactions.toString());
     }
 
     public static String suggestedFileName(LocalDate from, LocalDate to) {
@@ -144,9 +151,30 @@ public final class SalesReportCsv {
         String barcode(){return barcode;}BigDecimal remainder(){return remainder;}
     }
     private static void blank(StringBuilder out) { row(out); }
+    private static void rightRow(StringBuilder out, String... fields) {
+        append(out,Arrays.asList(fields));
+    }
+    private static String mergeColumns(String leftCsv,String rightCsv) {
+        try {
+            List<List<String>> left=CsvCatalogLoader.parse(leftCsv), right=CsvCatalogLoader.parse(rightCsv);
+            StringBuilder merged=new StringBuilder();
+            for(int r=0;r<Math.max(left.size(),right.size());r++) {
+                List<String> cells=new ArrayList<>();
+                List<String> l=r<left.size()?left.get(r):List.of();
+                for(int c=0;c<10;c++)cells.add(c<l.size()?l.get(c):"");
+                if(r<right.size())cells.addAll(right.get(r));
+                while(cells.size()<WIDTH)cells.add("");
+                append(merged,cells);
+            }
+            return merged.toString();
+        } catch(java.io.IOException e) { throw new IllegalStateException("Could not compose sales report CSV",e); }
+    }
     private static void row(StringBuilder out, String... fields) {
         List<String> cells = new ArrayList<>(List.of(fields));
         while (cells.size() < WIDTH) cells.add("");
+        append(out,cells);
+    }
+    private static void append(StringBuilder out,List<String> cells) {
         for (int i = 0; i < cells.size(); i++) {
             if (i > 0) out.append(',');
             String value = cells.get(i);

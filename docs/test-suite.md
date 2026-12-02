@@ -37,3 +37,9 @@ Use a desktop session, at least two stashes and two completed sales, and a local
 - **POS-UI-014, POS-UI-015:** In Settings, check the add field and Add above the list. Try blank and duplicate names, then add a unique method. With no selection, check the Remove explanation. Select a method, decline its named removal confirmation, then confirm and check the list. Reduce the list to one method and verify Remove is disabled with an explanation; check historical receipts still show saved method names.
 
 The suite does not inject a process crash during a database commit; it tests rollback after a failed active-state rewrite and persisted state after a new repository instance. Printer hardware outcomes and installer behavior require the manual checks above.
+
+## History receipt preview and Excel report
+
+`HistoryReceiptPreviewTest` exercises HIST-PREVIEW-001–005 in a live JavaFX stage: initial empty state, selected receipt height at default and 820 × 560 sizes, divider and window resizing, long receipt scrolling, reachable PayNow QR, and highlight/filter/checkbox behavior. QR renderer failure has no deterministic public injection point; check its visible error and retry state manually with a controlled QR generation failure if that path changes.
+
+`SalesReportXlsxTest` exercises the file-writer portions of EXCEL-BARCODE-001–007: it opens the ZIP/XML workbook, checks exact typed barcode and other text cells, numeric values, column width, CSV parity, empty reports, and write-failure retry. The file chooser is a separate manual check: confirm XLSX is the default, CSV remains selectable, the chosen extension and file contents agree, cancellation writes nothing, and a reversed date range reports an error before either file chooser can save. Open the XLSX in Excel to confirm all example barcodes are visible in full without changing cell format.

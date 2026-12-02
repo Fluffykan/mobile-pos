@@ -37,7 +37,7 @@ public final class PosApplication extends Application {
         stage.setMinWidth(820);stage.setMinHeight(560);stage.setTitle("Warehouse Sale POS");stage.setScene(scene);stage.show();refresh();
     }
     private Tab checkoutTab(){
-        Tab tab=new Tab("Checkout");tab.setOnSelectionChanged(e->{if(tab.isSelected())focusScanner();});BorderPane root=new BorderPane();root.getStyleClass().add("page");VBox top=new VBox(8);top.getStyleClass().add("checkout-header");top.setPadding(new Insets(12));top.getChildren().add(sectionHeading("Checkout"));Button choose=new Button("Select product CSV…");choose.setOnAction(e->chooseCsv());catalogStatus=new Label("No product file loaded. Select a CSV to enable scanning.");catalogStatus.getStyleClass().add("muted-text");catalogStatus.setMaxWidth(460);catalogStatus.setTextOverrun(OverrunStyle.ELLIPSIS);FlowPane topRow=actionBar(choose,catalogStatus);top.getChildren().add(topRow);scan=new TextField();scan.getStyleClass().add("scan-field");scan.setPromptText("Scan barcode and press Enter");scan.setOnAction(e->{String code=scan.getText();boolean ok=service.scan(code);message.setText(ok?"Added "+code:"No matching product for barcode: "+code);scan.clear();refresh();focusScanner();});top.getChildren().addAll(new Label("Barcode"),scan);root.setTop(top);
+        Tab tab=new Tab("Checkout");tab.setOnSelectionChanged(e->{if(tab.isSelected())focusScanner();});BorderPane root=new BorderPane();root.getStyleClass().add("page");VBox top=new VBox(8);top.getStyleClass().add("checkout-header");top.setPadding(new Insets(12));top.getChildren().add(sectionHeading("Checkout"));Button choose=new Button("Select master price list…");choose.setOnAction(e->chooseCatalog());catalogStatus=new Label("No product file loaded. Select a CSV or XLSX to enable scanning.");catalogStatus.getStyleClass().add("muted-text");catalogStatus.setMaxWidth(460);catalogStatus.setTextOverrun(OverrunStyle.ELLIPSIS);FlowPane topRow=actionBar(choose,catalogStatus);top.getChildren().add(topRow);scan=new TextField();scan.getStyleClass().add("scan-field");scan.setPromptText("Scan barcode and press Enter");scan.setOnAction(e->{String code=scan.getText();boolean ok=!catalog.isEmpty()&&service.scan(code);message.setText(ok?"Added "+code:catalog.isEmpty()?"Load a usable product file before scanning.":"No matching product for barcode: "+code);scan.clear();refresh();focusScanner();});scan.setDisable(catalog.isEmpty());top.getChildren().addAll(new Label("Barcode"),scan);root.setTop(top);
         table=new TableView<>();
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         TableColumn<SaleLine,String> name=new TableColumn<>("Product");
@@ -209,8 +209,8 @@ public final class PosApplication extends Application {
         List<CompletedSale> allSales=new ArrayList<>();
         Set<String> checkedSales=new HashSet<>();
         TextArea details=detailsArea();
-        ImageView paynowImage=new ImageView();paynowImage.setFitWidth(190);paynowImage.setFitHeight(190);paynowImage.setPreserveRatio(true);
-        Label qrStatus=new Label();qrStatus.setWrapText(true);qrStatus.getStyleClass().add("muted-text");
+        ImageView paynowImage=new ImageView();paynowImage.setPreserveRatio(true);
+        Label qrStatus=new Label();qrStatus.setWrapText(true);qrStatus.getStyleClass().add("muted-text");qrStatus.setManaged(false);clearQr(paynowImage);
         VBox receiptContent=new VBox(8,details,qrStatus,paynowImage);VBox.setVgrow(details,Priority.ALWAYS);
         Label checkedCount=new Label();
         TextField search=new TextField();search.setPromptText("Search receipt number");
@@ -257,7 +257,7 @@ public final class PosApplication extends Application {
             }
         });
         list.getSelectionModel().selectedItemProperty().addListener((obs,oldSale,sale)->{
-            details.setText(sale==null?"":receipt(sale));paynowImage.setImage(null);qrStatus.setText("");
+            details.setText(sale==null?"":receipt(sale));clearQr(paynowImage);qrStatus.setText("");qrStatus.setManaged(false);
             if(sale!=null){double textLeftInset=previewTextLeftInset(details);
                 showQr(sale,paynowImage,qrStatus,receiptTextWidth(details.getFont()),textLeftInset);}
         });
@@ -279,7 +279,17 @@ public final class PosApplication extends Application {
         FlowPane filters=actionBar(new Label("Receipt number"),search,new Label("From"),from,new Label("To"),to,clearDates);
         filters.setPadding(new Insets(12,12,0,12));
         Label pageHeading=sectionHeading("History");pageHeading.getStyleClass().add("inset-heading");
-        page.setTop(new VBox(4,pageHeading,filters,filterError));page.setCenter(splitPage(left,new VBox(8,sectionHeading("Receipt preview"),receiptContent)));
+        ScrollPane receiptScroll=new ScrollPane(receiptContent);
+        receiptScroll.setFitToWidth(true);
+        receiptScroll.setFitToHeight(true);
+        receiptScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        receiptScroll.setMinHeight(0);
+        VBox receiptPane=new VBox(8,sectionHeading("Receipt preview"),receiptScroll);
+        receiptPane.getStyleClass().add("preview-pane");
+        receiptPane.setMinHeight(0);
+        receiptPane.setMaxHeight(Double.MAX_VALUE);
+        VBox.setVgrow(receiptScroll,Priority.ALWAYS);
+        page.setTop(new VBox(4,pageHeading,filters,filterError));page.setCenter(splitPage(left,receiptPane));
         tab.setContent(page);return tab;
     }
     private void deleteSales(List<String> ids,Runnable reload){
@@ -350,16 +360,22 @@ public final class PosApplication extends Application {
         Button export=new Button("Export sales report");stylePrimary(export);export.setOnAction(e->{
             try{
                 SalesSummary summary=statistics.summary(from.getValue(),to.getValue());
-                FileChooser chooser=new FileChooser();chooser.setTitle("Save sales report CSV");
-                chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV files","*.csv"));
-                chooser.setInitialFileName(SalesReportCsv.suggestedFileName(summary.from(),summary.to()));
+                FileChooser chooser=new FileChooser();chooser.setTitle("Save sales report");
+                FileChooser.ExtensionFilter xlsxFilter=new FileChooser.ExtensionFilter("Excel workbook (*.xlsx)","*.xlsx");
+                FileChooser.ExtensionFilter csvFilter=new FileChooser.ExtensionFilter("CSV exact-value interchange (*.csv)","*.csv");
+                chooser.getExtensionFilters().setAll(xlsxFilter,csvFilter);
+                chooser.setSelectedExtensionFilter(xlsxFilter);
+                chooser.setInitialFileName(SalesReportXlsx.suggestedFileName(summary.from(),summary.to()));
                 java.io.File file=chooser.showSaveDialog(stage);
                 if(file==null)return;
-                String report=SalesReportCsv.format(summary,repository.listSales());
-                Files.writeString(file.toPath(),report,StandardCharsets.UTF_8);
-                alert("Sales report saved",file.getAbsolutePath());
+                boolean asXlsx=chooser.getSelectedExtensionFilter()==xlsxFilter;
+                Path destination=reportDestination(file.toPath(),asXlsx?".xlsx":".csv");
+                List<CompletedSale> sales=repository.listSales();
+                if(asXlsx)SalesReportXlsx.write(destination,summary,sales);
+                else Files.writeString(destination,SalesReportCsv.format(summary,sales),StandardCharsets.UTF_8);
+                alert("Sales report saved",destination.toString());
             }catch(IllegalArgumentException ex){error("Invalid date range",ex.getMessage());}
-            catch(IOException ex){error("Could not save sales report",ex.getMessage());}
+            catch(IOException|SecurityException ex){error("Could not save sales report",ex.getMessage());}
         });
         HBox reportActions=new HBox(8,print,export);
         period.getStyleClass().add("period-text");FlowPane dates=actionBar(new Label("From"),from,new Label("To"),to,today,all,refresh,reportActions,period);
@@ -369,6 +385,12 @@ public final class PosApplication extends Application {
         box.getChildren().addAll(sectionHeading("Sales summary"),dates,status,metrics,sectionHeading("Item sales summary"),items);
         VBox.setVgrow(items,Priority.ALWAYS);
         tab.setContent(box);tab.setOnSelectionChanged(e->{if(tab.isSelected())reload.run();});reload.run();return tab;
+    }
+    private static Path reportDestination(Path path,String extension){
+        String name=path.getFileName().toString();String lower=name.toLowerCase(Locale.ROOT);
+        if(lower.endsWith(".csv")||lower.endsWith(".xlsx"))name=name.substring(0,name.lastIndexOf('.'))+extension;
+        else name+=extension;
+        return path.resolveSibling(name);
     }
     private static String summaryPeriodDate(LocalDate date){return date==null?"all dates":date.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));}
     private static String summaryPeriod(LocalDate from,LocalDate to){
@@ -393,7 +415,7 @@ public final class PosApplication extends Application {
         heading.getStyleClass().add("metric-label");value.getStyleClass().add("metric-value");
         VBox card=new VBox(4,heading,value);card.setMinWidth(175);
         card.getStyleClass().add("metric-card");return card;}
-    private void chooseCsv(){FileChooser fc=new FileChooser();fc.setTitle("Select product CSV");fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV files","*.csv"));java.io.File f=fc.showOpenDialog(stage);if(f==null)return;try{CatalogLoadResult result=new CsvCatalogLoader().load(f.toPath());if(!result.usable()){alert("CSV has no usable products",String.join("\n",result.diagnostics()));return;}catalog=result.products();source=f.toPath();service=new SaleService(repository,catalog);catalogStatus.setText("Loaded "+source.getFileName()+" · "+catalog.size()+" products");catalogStatus.setTooltip(new Tooltip(source.toString()));String d=result.diagnostics().isEmpty()?"No row issues":String.join("\n",result.diagnostics());message.setText("Catalog loaded. "+d);refresh();focusScanner();}catch(IOException ex){alert("Could not load CSV",ex.getMessage());}}
+    private void chooseCatalog(){FileChooser fc=new FileChooser();fc.setTitle("Select master price list");fc.getExtensionFilters().addAll(new FileChooser.ExtensionFilter("Product files","*.csv","*.xlsx"),new FileChooser.ExtensionFilter("CSV files","*.csv"),new FileChooser.ExtensionFilter("Excel workbooks","*.xlsx"));java.io.File f=fc.showOpenDialog(stage);if(f==null)return;try{String lower=f.getName().toLowerCase(Locale.ROOT);CatalogLoadResult result=lower.endsWith(".xlsx")?new XlsxCatalogLoader().load(f.toPath()):new CsvCatalogLoader().load(f.toPath());if(!result.usable()){alert("No usable products",String.join("\n",result.diagnostics()));return;}catalog=result.products();source=f.toPath();service=new SaleService(repository,catalog);scan.setDisable(false);catalogStatus.setText("Loaded "+source.getFileName()+" · "+catalog.size()+" products");catalogStatus.setTooltip(new Tooltip(source.toString()));String d=result.diagnostics().isEmpty()?"No row issues":String.join("\n",result.diagnostics());message.setText("Catalog loaded. "+d);refresh();focusScanner();}catch(IOException ex){alert("Could not load product file",ex.getMessage());}}
     private Tab settingsTab(){
         Tab tab=new Tab("Settings");
         VBox page=new VBox(12);page.getStyleClass().add("page");page.setPadding(new Insets(16));
@@ -469,11 +491,13 @@ public final class PosApplication extends Application {
     }
     private String receipt(CompletedSale sale){return ReceiptFormatter.receipt(sale,
             repository.getSetting("company_name"),repository.getSetting("gst_registration_number"));}
+    private static void clearQr(ImageView view){view.setImage(null);view.setFitWidth(0);view.setFitHeight(0);view.setTranslateX(0);view.setManaged(false);}
     private void showQr(CompletedSale sale,ImageView view,Label status,double targetWidth,double textLeftInset){
-        if(!PayNowQr.isPayNowSale(sale)){view.setImage(null);status.setText("");return;}
-        try{Optional<String> payload=PayNowQr.payload(sale);if(payload.isPresent()){double side=qrSideForTextWidth(targetWidth);view.setImage(PayNowQr.image(payload.get(),Math.max(320,(int)Math.ceil(side))));view.setFitWidth(side);view.setFitHeight(side);view.setPreserveRatio(true);view.setTranslateX(textLeftInset);status.setText("Scan to pay via PayNow. Review the recipient and amount in your banking app; payment is not verified here.");}
-            else status.setText(sale.paynowUen()==null||sale.paynowUen().isBlank()?"PayNow QR unavailable: no UEN was configured when this sale completed.":"No PayNow payment due for this zero-total sale.");}
-        catch(Exception ex){status.setText("PayNow QR unavailable: "+ex.getMessage());}
+        clearQr(view);
+        if(!PayNowQr.isPayNowSale(sale)){status.setText("");status.setManaged(false);return;}
+        try{Optional<String> payload=PayNowQr.payload(sale);if(payload.isPresent()){double side=qrSideForTextWidth(targetWidth);view.setImage(PayNowQr.image(payload.get(),Math.max(320,(int)Math.ceil(side))));view.setFitWidth(side);view.setFitHeight(side);view.setPreserveRatio(true);view.setTranslateX(textLeftInset);view.setManaged(true);status.setText("Scan to pay via PayNow. Review the recipient and amount in your banking app; payment is not verified here.");status.setManaged(true);}
+            else {status.setText(sale.paynowUen()==null||sale.paynowUen().isBlank()?"PayNow QR unavailable: no UEN was configured when this sale completed.":"No PayNow payment due for this zero-total sale.");status.setManaged(true);}}
+        catch(Exception ex){status.setText("PayNow QR unavailable: "+ex.getMessage());status.setManaged(true);}
     }
     private void printReceipt(CompletedSale sale){
         try{

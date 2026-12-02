@@ -1,6 +1,6 @@
 # Warehouse Sale POS
 
-Offline desktop point of sale for a warehouse sale. It loads the supplied product CSV, accepts keyboard-style barcode scans, saves unfinished and completed sales in SQLite, and prints receipts and sales summaries.
+Offline desktop point of sale for a warehouse sale. It loads a product workbook or CSV, accepts keyboard-style barcode scans, saves unfinished and completed sales in SQLite, and prints receipts and sales summaries.
 
 ## Requirements
 
@@ -14,7 +14,9 @@ Offline desktop point of sale for a warehouse sale. It loads the supplied produc
 .\gradlew.bat run
 ```
 
-On first startup, select a CSV with `Name`, `Price`, and `Barcode` headers. The included `PRice List Template.csv` shows the accepted format. The SQLite database is stored at `%USERPROFILE%\.warehouse-sale-pos\pos.db`. An unfinished sale is restored from this database on restart; select a product CSV again to continue scanning.
+On first startup, select an `.xlsx` file in the format of `Location_Stock_Level_Report_20261202Location_Stock_Level_Report.xlsx`. The app reads `Product Barcode`, `Product Short Name`, and `Price` from its `Summary Data` sheet; the other workbook columns are ignored. The earlier CSV format is also supported: `PRice List Template.csv` shows its `Name`, `Price`, and `Barcode` headers. The SQLite database is stored at `%USERPROFILE%\.warehouse-sale-pos\pos.db`. An unfinished sale is restored from this database on restart; select a product file again to continue scanning.
+
+On the Summary page, **Export sales report** defaults to an `.xlsx` workbook for Excel viewing and also offers CSV as an exact-value interchange format. Both follow `sales-report-all-to-all.csv`: period totals and aggregate top-selling items appear on the left, with an item-by-item transaction breakdown on the right, ordered from oldest to newest. The workbook stores barcodes as text so leading zeroes and long digit strings stay intact. CSV preserves each barcode's exact raw field, but opening a CSV directly in Excel may still cause Excel to convert barcode-looking values; choose `.xlsx` for Excel viewing.
 
 ## Package for offline use
 

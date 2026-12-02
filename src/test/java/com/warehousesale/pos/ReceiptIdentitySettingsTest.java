@@ -94,6 +94,6 @@ class ReceiptIdentitySettingsTest {
         assertEquals(1, rows.stream().filter(r -> r.get(1).equals("00042A")).count());
         assertTrue(rows.stream().anyMatch(r -> r.get(1).equals("00042A") && r.get(2).equals("3")
                 && r.get(3).equals("8.00") && r.get(4).equals("0.72") && r.get(5).equals("8.72")));
-        assertTrue(rows.stream().anyMatch(r -> r.get(0).equals("R-01122026-00000001") && r.get(4).equals("Cash")));
+        assertTrue(rows.stream().anyMatch(r -> r.get(10).equals("R-01122026-00000001") && r.get(14).equals("Cash")));
     }
 }
