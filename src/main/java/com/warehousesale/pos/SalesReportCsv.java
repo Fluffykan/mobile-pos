@@ -156,7 +156,7 @@ public final class SalesReportCsv {
     }
     private static String mergeColumns(String leftCsv,String rightCsv) {
         try {
-            List<List<String>> left=CsvCatalogLoader.parse(leftCsv), right=CsvCatalogLoader.parse(rightCsv);
+            List<List<String>> left=CsvTextParser.parse(leftCsv), right=CsvTextParser.parse(rightCsv);
             StringBuilder merged=new StringBuilder();
             for(int r=0;r<Math.max(left.size(),right.size());r++) {
                 List<String> cells=new ArrayList<>();

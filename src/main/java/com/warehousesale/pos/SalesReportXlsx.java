@@ -25,7 +25,7 @@ public final class SalesReportXlsx {
     }
 
     public static void write(Path destination, String csv) throws IOException {
-        List<List<String>> rows = CsvCatalogLoader.parse(csv);
+        List<List<String>> rows = CsvTextParser.parse(csv);
         try (OutputStream stream = Files.newOutputStream(destination);
              ZipOutputStream zip = new ZipOutputStream(stream, StandardCharsets.UTF_8)) {
             entry(zip, "[Content_Types].xml", """

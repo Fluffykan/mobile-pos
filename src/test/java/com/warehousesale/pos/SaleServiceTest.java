@@ -3,7 +3,6 @@ package com.warehousesale.pos;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.math.BigDecimal;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -91,18 +90,6 @@ class SaleServiceTest {
         assertEquals("NETS", sale.paymentMethod());
         assertEquals("NETS", repo.getSale(sale.id()).orElseThrow().paymentMethod());
         assertTrue(checkout.lines().isEmpty());
-    }
-
-    @Test // POS-CAT-002, POS-SALE-004
-    void taxableFlagFromCatalogDoesNotChangeFixedNinePercentGst() throws Exception {
-        Path csv = directory.resolve("untaxed.csv");
-        Files.writeString(csv, "Taxable,Barcode,Price,Name\nno,T1,1.00,Item\n");
-        CatalogLoadResult loaded = new CsvCatalogLoader().load(csv);
-        SaleService checkout = new SaleService(new PosRepository(directory.resolve("tax.db")), loaded.products());
-        assertTrue(checkout.scan("T1"));
-        assertEquals(new BigDecimal("1.00"), checkout.totals().subtotal());
-        assertEquals(new BigDecimal("0.09"), checkout.totals().gst());
-        assertEquals(new BigDecimal("1.09"), checkout.totals().total());
     }
 
     @Test // POS-SALE-005

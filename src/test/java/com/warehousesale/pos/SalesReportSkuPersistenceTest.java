@@ -3,7 +3,6 @@ package com.warehousesale.pos;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.math.BigDecimal;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -17,10 +16,9 @@ class SalesReportSkuPersistenceTest {
     @TempDir Path directory;
 
     @Test
-    void catalogSkuSurvivesQuantityEditStashRestartAndCompletion() throws Exception {
-        Path catalogFile = directory.resolve("products.csv");
-        Files.writeString(catalogFile, "Name,Price,Barcode,SKU\nApple,1.00,0001,00123\n");
-        Map<String, Product> catalog = new CsvCatalogLoader().load(catalogFile).products();
+    void existingSkuSurvivesQuantityEditStashRestartAndCompletion() throws Exception {
+        Map<String, Product> catalog = Map.of("0001",
+                new Product("Apple", new BigDecimal("1.00"), "0001", "00123"));
         Path database = directory.resolve("new.db");
         PosRepository repo = new PosRepository(database);
         SaleService service = new SaleService(repo, catalog);

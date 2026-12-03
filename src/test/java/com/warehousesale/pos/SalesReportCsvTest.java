@@ -23,7 +23,7 @@ class SalesReportCsvTest {
     }
 
     private static List<List<String>> report(LocalDate from, LocalDate to, CompletedSale... sales) throws Exception {
-        return CsvCatalogLoader.parse(SalesReportCsv.format(
+        return CsvTextParser.parse(SalesReportCsv.format(
                 new SalesSummary(GENERATED, from, to, null, List.of()), List.of(sales)));
     }
 

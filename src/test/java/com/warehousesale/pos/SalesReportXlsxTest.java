@@ -165,7 +165,7 @@ class SalesReportXlsxTest {
                         || entry.endsWith("vbaProject.bin")),
                 "Report must contain no external links or macros");
 
-        List<List<String>> csv = CsvCatalogLoader.parse(SalesReportCsv.format(period, List.of(sale)));
+        List<List<String>> csv = CsvTextParser.parse(SalesReportCsv.format(period, List.of(sale)));
         for (String barcode : barcodes) {
             assertTrue(csv.stream().anyMatch(row -> row.get(1).equals(barcode)),
                     "CSV must preserve the same raw barcode: " + barcode);
@@ -224,7 +224,7 @@ class SalesReportXlsxTest {
             throws Exception {
         SalesReportXlsx.write(file, summary, sales);
         Workbook workbook = read(file);
-        List<List<String>> csv = CsvCatalogLoader.parse(SalesReportCsv.format(summary, sales));
+        List<List<String>> csv = CsvTextParser.parse(SalesReportCsv.format(summary, sales));
         for (int row = 0; row < csv.size(); row++) {
             for (int column = 0; column < 21; column++) {
                 String expected = csv.get(row).get(column);

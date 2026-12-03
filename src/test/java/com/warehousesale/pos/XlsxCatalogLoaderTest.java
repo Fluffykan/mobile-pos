@@ -19,7 +19,7 @@ import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.extension.AnnotatedElementContext;
 import org.junit.jupiter.api.extension.ExtensionContext;
 
-/** POS-XLSX-001 through POS-XLSX-004 and POS-XLSX-006; synthetic workbooks use inline text cells. */
+/** CAT-XLSX-002 through CAT-XLSX-005, CAT-XLSX-007 and CAT-XLSX-008. */
 class XlsxCatalogLoaderTest {
     @TempDir(factory = WorkspaceTempDirFactory.class, cleanup = CleanupMode.NEVER) Path directory;
     private final XlsxCatalogLoader loader = new XlsxCatalogLoader();
@@ -122,7 +122,7 @@ class XlsxCatalogLoaderTest {
                 "G", Cell.text("unrelated SKU"));
     }
 
-    @Test // POS-XLSX-001, POS-XLSX-002, POS-XLSX-003
+    @Test // CAT-XLSX-002, CAT-XLSX-003
     void suppliedWorkbookLoadsRealTextBarcodeAndOnlyRelevantFields() throws Exception {
         Path supplied = Path.of("Location_Stock_Level_Report_20261202Location_Stock_Level_Report.xlsx");
         CatalogLoadResult loaded = loader.load(supplied);
@@ -137,7 +137,7 @@ class XlsxCatalogLoaderTest {
         assertFalse(loaded.products().containsKey("32882058"));
     }
 
-    @Test // POS-XLSX-002, POS-XLSX-003, POS-XLSX-004
+    @Test // CAT-XLSX-002, CAT-XLSX-003, CAT-XLSX-004
     void reorderedHeadersKeepFullTextBarcodesAndSkipBadRowsWithDiagnostics() throws Exception {
         Path file = workbook("products.xlsx", List.of(header(),
                 product("1.25", "First", "0032882058"),
@@ -150,6 +150,7 @@ class XlsxCatalogLoaderTest {
                 product("1.001", "Overprecision", "precision"),
                 cells("B", Cell.text("wrong"), "C", Cell.text("Nonnumeric"), "D", Cell.text("nonnumeric")),
                 cells("C", Cell.text("Missing price"), "D", Cell.text("missing-price")),
+                cells("B", Cell.text(""), "C", Cell.text("Blank price"), "D", Cell.text("blank-price")),
                 cells("A", Cell.number("99"))), true);
         CatalogLoadResult loaded = loader.load(file);
         assertEquals(3, loaded.products().size());
@@ -158,16 +159,19 @@ class XlsxCatalogLoaderTest {
         assertFalse(loaded.products().containsKey("32882058"));
         assertTrue(loaded.products().containsKey("0012345678901234567890"));
         assertTrue(loaded.products().containsKey("6970541709028B"));
+        assertFalse(loaded.products().containsKey("6970541709028b"));
         assertFalse(loaded.products().containsKey("metadata-only"));
-        assertEquals(8, loaded.diagnostics().size());
-        for (int row = 5; row <= 12; row++) {
+        assertEquals("", loaded.products().get("0032882058").sku());
+        assertEquals(9, loaded.diagnostics().size());
+        assertTrue(loaded.diagnostics().stream().anyMatch(d -> d.contains("Row 5:") && d.contains("duplicate barcode")));
+        for (int row = 5; row <= 13; row++) {
             int expected = row;
             assertTrue(loaded.diagnostics().stream().anyMatch(d -> d.contains("Row " + expected + ":")),
                     "Missing diagnostic for worksheet row " + row);
         }
     }
 
-    @Test // POS-XLSX-004
+    @Test // CAT-XLSX-005
     void missingSheetHeaderCorruptAndAllInvalidWorkbooksFail() throws Exception {
         assertThrows(IOException.class, () -> loader.load(workbook("wrong-sheet.xlsx",
                 List.of(header(), product("1.00", "A", "A")), false)));
@@ -190,7 +194,7 @@ class XlsxCatalogLoaderTest {
         assertFalse(empty.diagnostics().isEmpty());
     }
 
-    @Test // POS-XLSX-003, POS-XLSX-006, POS-ITEMREPORT-007
+    @Test // CAT-XLSX-002, CAT-XLSX-003, CAT-XLSX-006, CAT-XLSX-007, CAT-XLSX-008
     void loadedBarcodeSurvivesCheckoutRestartCatalogReplacementAndExport() throws Exception {
         CatalogLoadResult loaded = loader.load(workbook("original.xlsx", List.of(
                 header(), product("2.00", "Old name", "0032882058"),
@@ -200,8 +204,12 @@ class XlsxCatalogLoaderTest {
         SaleService checkout = new SaleService(repository, loaded.products());
         assertFalse(checkout.scan("32882058"));
         assertTrue(checkout.scan("0032882058"));
+        assertTrue(checkout.scan("0032882058"));
         assertTrue(checkout.scan("0012345678901234567890"));
         assertEquals("0032882058", repository.loadActive().get(0).barcode());
+        assertEquals(2, checkout.lines().get(0).quantity());
+        assertEquals(new BigDecimal("5.00"), checkout.totals().subtotal());
+        assertEquals(new BigDecimal("0.45"), checkout.totals().gst());
         CompletedSale completed = checkout.complete("Cash");
         CatalogLoadResult replacement = loader.load(workbook("replacement.xlsx",
                 List.of(header(), product("99.00", "New name", "0032882058")), true));
@@ -212,9 +220,12 @@ class XlsxCatalogLoaderTest {
                 historical.lines().stream().map(SaleLine::barcode).toList());
         assertEquals("Old name", historical.lines().get(0).name());
         assertEquals(new BigDecimal("2.00"), historical.lines().get(0).unitPrice());
+        assertEquals(2, historical.lines().get(0).quantity());
+        assertTrue(ReceiptFormatter.receipt(historical).contains("Old name"));
+        assertFalse(ReceiptFormatter.receipt(historical).contains("New name"));
         String csv = SalesReportCsv.format(new SalesSummary(LocalDateTime.now().plusDays(1),
                 null, null, null, List.of()), List.of(historical));
-        List<List<String>> rows = CsvCatalogLoader.parse(csv);
+        List<List<String>> rows = CsvTextParser.parse(csv);
         assertTrue(rows.stream().anyMatch(r -> r.get(1).equals("0032882058")));
         assertTrue(rows.stream().anyMatch(r -> r.get(1).equals("0012345678901234567890")));
         assertFalse(csv.contains("3.2882058E"));

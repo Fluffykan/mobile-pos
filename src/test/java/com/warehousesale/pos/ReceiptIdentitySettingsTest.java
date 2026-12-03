@@ -88,7 +88,7 @@ class ReceiptIdentitySettingsTest {
                 List.of(item()), new BigDecimal("2.00"), new BigDecimal("0.18"), new BigDecimal("2.18"), "Cash", "R-01122026-00000000");
         String report = SalesReportCsv.format(new SalesSummary(LocalDateTime.of(2026,12,2,0,0),null,null,null,List.of()),
                 List.of(original, changed));
-        List<List<String>> rows = CsvCatalogLoader.parse(report);
+        List<List<String>> rows = CsvTextParser.parse(report);
         assertTrue(rows.stream().anyMatch(r -> r.get(0).equals("Item") && r.get(1).equals("Barcode")
                 && r.get(4).equals("GST") && r.get(5).equals("Total")));
         assertEquals(1, rows.stream().filter(r -> r.get(1).equals("00042A")).count());
