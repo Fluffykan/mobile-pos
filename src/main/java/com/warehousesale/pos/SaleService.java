@@ -8,7 +8,7 @@ public final class SaleService {
     public SaleService(PosRepository repository, Map<String,Product> catalog){this.repository=Objects.requireNonNull(repository);this.catalog=Map.copyOf(catalog);this.lines=new ArrayList<>(repository.loadActive());}
     public synchronized boolean scan(String barcode){if(barcode==null||barcode.isBlank())return false;Product p=catalog.get(barcode);if(p==null)return false;add(p);return true;}
     public synchronized LastSixScanResult scanLastSix(String suffix){
-        if(suffix==null||!suffix.matches("[0-9]{6}"))return LastSixScanResult.INVALID;
+        if(suffix==null||suffix.length()!=6)return LastSixScanResult.INVALID;
         List<Product> matches=catalog.values().stream().filter(p->p.barcode().endsWith(suffix)).toList();
         if(matches.isEmpty())return LastSixScanResult.NOT_FOUND;
         if(matches.size()>1)return LastSixScanResult.AMBIGUOUS;

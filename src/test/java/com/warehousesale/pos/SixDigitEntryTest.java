@@ -18,7 +18,7 @@ import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.extension.AnnotatedElementContext;
 import org.junit.jupiter.api.extension.ExtensionContext;
 
-/** Backup barcode entry contract: SDE-02 through SDE-08. */
+/** Last-six-character backup entry contract: SDE-02 through SDE-08. */
 class SixDigitEntryTest {
     @TempDir(factory = WorkspaceTempDirFactory.class, cleanup = CleanupMode.NEVER) Path directory;
 
@@ -39,6 +39,8 @@ class SixDigitEntryTest {
         return Map.of(
                 "030985021004", product("030985021004", "Cream", "2.25"),
                 "6970541709028B", product("6970541709028B", "Suffixed", "3.10"),
+                "6970541709028W", product("6970541709028W", "Letter example", "5.00"),
+                "8856891002201-5KG", product("8856891002201-5KG", "Hyphen example", "6.00"),
                 "000098", product("000098", "Short", "1.20"),
                 "991000004008", product("991000004008", "Zero tail", "4.00"),
                 "000001A", product("000001A", "Letter tail", "9.00"));
@@ -50,6 +52,8 @@ class SixDigitEntryTest {
         assertFalse(service.scan("985021004"));
         assertFalse(service.scan("021004"));
         assertFalse(service.scan("6970541709028b"));
+        assertFalse(service.scan("01-5KG"));
+        assertFalse(service.scan("09028W"));
         assertTrue(service.scan("030985021004"));
         assertTrue(service.scan("030985021004"));
         assertTrue(service.scan("6970541709028B"));
@@ -58,6 +62,39 @@ class SixDigitEntryTest {
                 service.lines().stream().limit(2).map(SaleLine::barcode).toList());
         assertEquals(2, service.lines().get(0).quantity());
         assertEquals("000098", service.lines().get(2).barcode());
+    }
+
+    @Test // SDE-03, SDE-04, SDE-05, SDE-06
+    void sampleLetterAndPunctuationSuffixesMatchExactCaseAndKeepFullIdentity() {
+        Path database = directory.resolve("character-suffixes.db");
+        PosRepository repository = new PosRepository(database);
+        SaleService service = new SaleService(repository, catalog());
+        assertEquals(ADDED, service.scanLastSix("01-5KG"));
+        assertEquals(ADDED, service.scanLastSix("09028W"));
+        assertEquals(ADDED, service.scanLastSix("01-5KG"));
+        List<SaleLine> expected = List.of(
+                new SaleLine("8856891002201-5KG", "Hyphen example", new BigDecimal("6.00"), 2),
+                new SaleLine("6970541709028W", "Letter example", new BigDecimal("5.00"), 1));
+        assertEquals(expected, service.lines());
+        assertEquals(expected, repository.loadActive());
+        SaleTotals before = service.totals();
+        for (String absent : List.of("01-5kg", "09028w", "01-5K-", "09028X")) {
+            assertEquals(NOT_FOUND, service.scanLastSix(absent), absent);
+            assertEquals(expected, service.lines(), absent);
+            assertEquals(before, service.totals(), absent);
+            assertEquals(expected, repository.loadActive(), absent);
+        }
+    }
+
+    @Test // SDE-03, SDE-04
+    void suppliedWorkbookResolvesBothCharacterSuffixExamples() throws Exception {
+        Map<String, Product> products = new XlsxCatalogLoader().load(Path.of(
+                "Location_Stock_Level_Report_20261202Location_Stock_Level_Report.xlsx")).products();
+        SaleService service = new SaleService(new PosRepository(directory.resolve("sample-characters.db")), products);
+        assertEquals(ADDED, service.scanLastSix("01-5KG"));
+        assertEquals(ADDED, service.scanLastSix("09028W"));
+        assertEquals(List.of("8856891002201-5KG", "6970541709028W"),
+                service.lines().stream().map(SaleLine::barcode).toList());
     }
 
     @Test // SDE-03, SDE-04
@@ -111,14 +148,17 @@ class SixDigitEntryTest {
         assertTrue(service.scan("030985021004"));
         List<SaleLine> before = service.lines();
         SaleTotals totals = service.totals();
-        for (String invalid : new String[] {null, "", "12345", "1234567", "12345A", "12 456",
-                "１２３４５６", "٠١٢٣٤٥", "12345-"}) {
+        for (String invalid : new String[] {null, "", "12345", "1234567", "01-5K", "01-5KGx"}) {
             assertEquals(INVALID, service.scanLastSix(invalid), String.valueOf(invalid));
             assertEquals(before, service.lines(), String.valueOf(invalid));
             assertEquals(totals, service.totals(), String.valueOf(invalid));
             assertEquals(before, repository.loadActive(), String.valueOf(invalid));
         }
         assertEquals(NOT_FOUND, service.scanLastSix("999999"));
+        assertEquals(NOT_FOUND, service.scanLastSix("１２３４５６"),
+                "Exactly six non-ASCII characters are a valid entry with no matching barcode");
+        assertEquals(NOT_FOUND, service.scanLastSix("12 456"),
+                "An embedded space is a character and must be matched literally");
         assertEquals(before, service.lines());
         assertEquals(totals, service.totals());
         assertEquals(before, repository.loadActive());

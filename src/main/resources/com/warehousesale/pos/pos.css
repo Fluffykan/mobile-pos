@@ -73,9 +73,9 @@
 .button:focused { -fx-border-color: #2563eb; -fx-effect: dropshadow(gaussian, rgba(37, 99, 235, 0.2), 6, 0.1, 0, 0); }
 .button:disabled { -fx-opacity: 0.55; -fx-cursor: default; }
 .barcode-mode-toggle {
-    -fx-min-width: 126px;
-    -fx-pref-width: 126px;
-    -fx-max-width: 126px;
+    -fx-min-width: 150px;
+    -fx-pref-width: 150px;
+    -fx-max-width: 150px;
     -fx-min-height: 38px;
     -fx-pref-height: 38px;
     -fx-max-height: 38px;

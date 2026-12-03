@@ -27,7 +27,7 @@ Each subsequent `Summary Data` row represents one product. `Product Short Name`,
 
 ### 2. Current transaction
 
-- Scanning a full barcode is the default way to add the matching product to the current transaction. Scanning the same barcode again increases that product's quantity without requiring the cashier to interact with the application window. A checkout toggle switches to a backup mode where the cashier enters the last six digits of a product barcode. A unique match adds the product using its full barcode; an invalid, missing, or ambiguous match leaves the sale unchanged.
+- Scanning a full barcode is the default way to add the matching product to the current transaction. Scanning the same barcode again increases that product's quantity without requiring the cashier to interact with the application window. A checkout toggle switches to a backup mode where the cashier enters the last six characters of a product barcode, including letters or punctuation where present. A unique match adds the product using its full barcode; an invalid, missing, or ambiguous match leaves the sale unchanged.
 - Each checkout line has `+` and `−` buttons and a text field for changing its quantity, plus an `×` button for removing the item entirely. The `−` button stops at one; removal uses `×`.
 - The cashier can see every item in the current transaction and verify it against the customer's physical items. Each item shows its name, quantity, unit price, and line total (`quantity × unit price`).
 - The transaction shows the sum of all line totals, GST equal to 9% of that sum, and the final amount payable equal to the sum plus GST. The cost breakdown updates as items are scanned or edited.
@@ -79,7 +79,7 @@ Each subsequent `Summary Data` row represents one product. `Product Short Name`,
 
 ### 2. Build and edit the active transaction
 
-- Focus the barcode input automatically after a usable workbook loads and keep it ready on the checkout screen for a keyboard-style scanner. Full-barcode lookup is the default mode. A successful scan adds the matching product with quantity one; another scan of the same barcode increments its quantity by one. Provide an explicit toggle for backup entry of exactly the last six barcode digits, with clear mode cues and feedback for invalid, missing, or ambiguous entries.
+- Focus the barcode input automatically after a usable workbook loads and keep it ready on the checkout screen for a keyboard-style scanner. Full-barcode lookup is the default mode. A successful scan adds the matching product with quantity one; another scan of the same barcode increments its quantity by one. Provide an explicit toggle for backup entry of exactly the last six barcode characters, with clear mode cues and feedback for invalid, missing, or ambiguous entries.
 - Show a clear message when a scanned barcode has no matching product, without adding an item or changing the totals.
 - List every product in the active transaction with its name, barcode, unit price, quantity, and line total. Update the list immediately after scans and edits.
 - Give each line `+` and `−` quantity buttons, a quantity text field, and an `×` removal button. Accept positive whole numbers in the text field, prevent `−` from going below one, and use `×` to remove the whole line. Do not require row selection for these actions.

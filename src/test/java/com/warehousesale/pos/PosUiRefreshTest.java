@@ -219,6 +219,8 @@ class PosUiRefreshTest {
         java.nio.file.Files.createDirectories(database.getParent());
         Map<String, Product> products = Map.of(
                 "030985021004", new Product("Cream", new BigDecimal("2.25"), "030985021004"),
+                "8856891002201-5KG", new Product("Hyphen example", new BigDecimal("6.00"), "8856891002201-5KG"),
+                "6970541709028W", new Product("Letter example", new BigDecimal("5.00"), "6970541709028W"),
                 "9335153000098", new Product("First collision", new BigDecimal("3.00"), "9335153000098"),
                 "9338598000098", new Product("Second collision", new BigDecimal("4.00"), "9338598000098"));
         PosRepository repository = new PosRepository(database);
@@ -238,13 +240,14 @@ class PosUiRefreshTest {
 
             fx(() -> { entry.setText("partly typed"); mode.fire(); return null; });
             assertEquals("", fx(entry::getText));
-            assertEquals("Last 6 digits", fx(mode::getText));
+            assertTrue(fx(() -> mode.getText().toLowerCase().contains("char")));
+            assertTrue(fx(() -> entry.getPromptText().toLowerCase().contains("char")));
             assertTrue(fx(entry::isFocused));
 
             fx(() -> { entry.setText("021004"); entry.fireEvent(new ActionEvent()); return null; });
             assertEquals(1, repository.loadActive().size());
             assertEquals("030985021004", repository.loadActive().getFirst().barcode());
-            assertTrue(fx(() -> labels(checkout).contains("Added product matching last six digits")));
+            assertTrue(fx(() -> labels(checkout).toLowerCase().contains("last six characters")));
             assertEquals("", fx(entry::getText));
             assertTrue(fx(entry::isFocused));
 
@@ -268,21 +271,32 @@ class PosUiRefreshTest {
             assertEquals("", fx(entry::getText));
             assertTrue(fx(entry::isFocused));
 
-            for (String rejected : List.of("12345A", "999999", "000098")) {
+            for (String rejected : List.of("12345", "1234567", "999999", "000098", "01-5kg")) {
                 List<SaleLine> before = repository.loadActive();
                 fx(() -> { entry.setText(rejected); entry.fireEvent(new ActionEvent()); return null; });
                 assertEquals(before, repository.loadActive(), rejected);
                 assertEquals("", fx(entry::getText));
                 assertTrue(fx(entry::isFocused));
+                String feedback = fx(() -> labels(checkout).toLowerCase());
+                if (rejected.length() != 6) {
+                    assertTrue(feedback.contains("six barcode characters"), rejected);
+                } else if ("000098".equals(rejected)) {
+                    assertTrue(feedback.contains("more than one product"), rejected);
+                } else {
+                    assertTrue(feedback.contains("no product found"), rejected);
+                }
             }
-            assertTrue(fx(() -> labels(checkout).contains("More than one product")));
             fx(() -> { entry.setText("999999"); entry.fireEvent(new ActionEvent()); return null; });
             assertTrue(fx(() -> labels(checkout).contains("No product found")));
-            fx(() -> { entry.setText("12345A"); entry.fireEvent(new ActionEvent()); return null; });
-            assertTrue(fx(() -> labels(checkout).contains("Enter exactly six digits")));
+            fx(() -> { entry.setText("12345"); entry.fireEvent(new ActionEvent()); return null; });
+            assertTrue(fx(() -> labels(checkout).toLowerCase().contains("six barcode characters")));
+            fx(() -> { entry.setText("01-5KG"); entry.fireEvent(new ActionEvent()); return null; });
+            fx(() -> { entry.setText("09028W"); entry.fireEvent(new ActionEvent()); return null; });
+            assertEquals(List.of("030985021004", "8856891002201-5KG", "6970541709028W"),
+                    repository.loadActive().stream().map(SaleLine::barcode).toList());
 
             fx(() -> { mode.fire(); entry.setText("030985021004"); entry.fireEvent(new ActionEvent()); return null; });
-            assertEquals("Last 6 digits", fx(mode::getText));
+            assertTrue(fx(() -> mode.getText().toLowerCase().contains("char")));
             assertEquals(3, repository.loadActive().getFirst().quantity());
             assertTrue(fx(entry::isFocused));
         }
@@ -303,23 +317,23 @@ class PosUiRefreshTest {
                 ToggleButton mode = only(checkout, ToggleButton.class);
                 TextField entry = field(checkout, "Scan barcode and press Enter");
                 assertFalse(mode.isSelected(), "Full barcode must be the startup mode");
-                assertEquals("Last 6 digits", mode.getText());
+                assertTrue(mode.getText().toLowerCase().contains("char"));
                 assertTrue(entry.isDisabled(), "No catalog leaves full-barcode entry unavailable");
                 assertTrue(nodes(checkout, Label.class).stream()
                         .anyMatch(label -> "Barcode".equals(label.getText())));
                 entry.setText("partly typed barcode");
                 mode.fire();
                 assertTrue(mode.isSelected());
-                assertEquals("Last 6 digits", mode.getText());
+                assertTrue(mode.getText().toLowerCase().contains("char"));
                 assertEquals("", entry.getText());
-                assertEquals("Enter exactly 6 digits and press Enter", entry.getPromptText());
+                assertTrue(entry.getPromptText().toLowerCase().contains("6 characters"));
                 assertTrue(entry.isDisabled(), "No catalog leaves backup entry unavailable");
                 assertTrue(nodes(checkout, Label.class).stream()
-                        .anyMatch(label -> "Last 6 barcode digits".equals(label.getText())));
+                        .anyMatch(label -> label.getText().toLowerCase().contains("6 barcode characters")));
                 entry.setText("123");
                 mode.fire();
                 assertFalse(mode.isSelected());
-                assertEquals("Last 6 digits", mode.getText());
+                assertTrue(mode.getText().toLowerCase().contains("char"));
                 assertEquals("", entry.getText());
                 assertEquals("Scan barcode and press Enter", entry.getPromptText());
                 assertTrue(nodes(checkout, Label.class).stream()
@@ -334,7 +348,7 @@ class PosUiRefreshTest {
             fx(() -> {
                 ToggleButton mode = only(checkout, ToggleButton.class);
                 assertFalse(mode.isSelected(), "Restart must restore the default mode");
-                assertEquals("Last 6 digits", mode.getText());
+                assertTrue(mode.getText().toLowerCase().contains("char"));
                 assertEquals("Scan barcode and press Enter",
                         field(checkout, "Scan barcode and press Enter").getPromptText());
                 return null;
@@ -391,7 +405,7 @@ class PosUiRefreshTest {
                     screen.tabs.layout();
                     assertTrue(mode.isSelected());
                     assertEquals("", entry.getText(), "Mode change clears the shared input");
-                    assertEquals("Enter exactly 6 digits and press Enter", entry.getPromptText());
+                    assertTrue(entry.getPromptText().toLowerCase().contains("6 characters"));
                     Bounds suffixRow = row.localToScene(row.getBoundsInLocal());
                     Bounds suffixField = entry.localToScene(entry.getBoundsInLocal());
                     Bounds suffixToggle = mode.localToScene(mode.getBoundsInLocal());
