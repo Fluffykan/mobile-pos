@@ -128,9 +128,9 @@ class ReceiptQrWidthTest {
     void fittingPrinterPagesKeepTheTextBlockTargetInsteadOfFillingThePage() {
         double target = PosApplication.receiptTextWidth(Font.font("Monospaced", 9));
 
-        assertEquals(target, PosApplication.printedQrSide(target + 16, target + 16, target), PIXEL_TOLERANCE);
+        assertEquals(target, PosApplication.printedQrSide(target + 8, target, target), PIXEL_TOLERANCE);
         assertEquals(target, PosApplication.printedQrSide(target + 300, target + 400, target), PIXEL_TOLERANCE);
-        assertEquals(target, PosApplication.printedQrSide(target + 16, target + 500, target), PIXEL_TOLERANCE);
+        assertEquals(target, PosApplication.printedQrSide(target + 8, target + 500, target), PIXEL_TOLERANCE);
     }
 
     @Test // RQR-WIDTH-004
@@ -138,9 +138,9 @@ class ReceiptQrWidthTest {
         double target = PosApplication.receiptTextWidth(Font.font("Monospaced", 9));
 
         assertThrows(IllegalArgumentException.class,
-                () -> PosApplication.printedQrSide(target - 1, target + 500, target));
+                () -> PosApplication.printedQrSide(target + 7.5, target + 500, target));
         assertThrows(IllegalArgumentException.class,
-                () -> PosApplication.printedQrSide(target + 500, target - 1, target));
+                () -> PosApplication.printedQrSide(target + 500, target - 0.5, target));
         assertThrows(IllegalArgumentException.class,
                 () -> PosApplication.printedQrSide(Double.NaN, target + 500, target));
     }

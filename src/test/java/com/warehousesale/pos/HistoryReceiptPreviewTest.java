@@ -24,6 +24,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollBar;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
@@ -228,10 +229,21 @@ class HistoryReceiptPreviewTest {
                 ImageView qr = only(root, ImageView.class);
                 assertNotNull(qr.getImage(), "Eligible sale must show a QR");
                 assertEquals(qr.getFitWidth(), qr.getFitHeight(), 0.5, "QR must stay square");
+                ScrollPane previewScroll = descendants(split.getItems().get(1)).stream()
+                        .filter(ScrollPane.class::isInstance).map(ScrollPane.class::cast)
+                        .filter(scroll -> scroll.getContent() == qr.getParent())
+                        .findFirst().orElseThrow();
+                assertTrue(previewScroll.getVmax() > previewScroll.getVmin(),
+                        "The right-side preview must scroll to reach the QR after a long receipt");
+                previewScroll.setVvalue(previewScroll.getVmax());
+                layout(screen.stage);
                 Bounds pane = sceneBounds(split.getItems().get(1));
                 Bounds code = sceneBounds(qr);
-                assertTrue(code.getMaxY() <= pane.getMaxY() + 2,
-                        "QR must be reachable inside the right pane at the minimum size");
+                assertTrue(code.getMinY() >= pane.getMinY() - 2 && code.getMaxY() <= pane.getMaxY() + 2,
+                        "QR must be reachable by scrolling the right preview at minimum size; pane="
+                                + pane + ", QR=" + code);
+                assertTrue(sceneBounds(receipt).getMaxY() <= code.getMinY() + 1,
+                        "QR must follow the receipt text without overlap");
                 return null;
             });
         }
