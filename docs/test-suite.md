@@ -1,12 +1,12 @@
 # POS test coverage
 
-Run `gradle test` with the Java 21 toolchain. The automated suite uses temporary CSV and SQLite files and needs no display, printer, or network after dependencies are cached.
+Run `gradle test` with the Java 21 toolchain. The automated suite uses temporary workbook, sales-report CSV, and SQLite files and needs no display, printer, or network after dependencies are cached.
 
 | Test class | Acceptance criteria exercised |
 | --- | --- |
-| `CsvCatalogLoaderTest` | POS-CAT-002, POS-CAT-003, POS-CAT-004 (load failures), POS-CAT-005 |
+| `XlsxCatalogLoaderTest` | CAT-XLSX-002–005; POS-CAT-002–005 |
 | `SaleTotalsTest` | POS-SALE-003 (positive quantity), POS-SALE-004 |
-| `SaleServiceTest` | POS-CAT-002 (Taxable ignored), POS-SALE-002, POS-SALE-003, POS-SALE-004, POS-SALE-005 (including injected SQLite save failure and subsequent edit), POS-SALE-006, POS-HIST-001 (empty sale) |
+| `SaleServiceTest` | POS-SALE-002, POS-SALE-003, POS-SALE-004, POS-SALE-005 (including injected SQLite save failure and subsequent edit), POS-SALE-006, POS-HIST-001 (empty sale) |
 | `PosRepositoryTest` | POS-SALE-005, POS-SALE-006, POS-STASH-001, POS-STASH-002 (data), POS-STASH-003 (data), POS-HIST-001, POS-HIST-002, POS-HIST-003, POS-HIST-006 (deletion data) |
 | `SalesStatisticsTest` | POS-SALE-006, POS-HIST-006 (statistical effect), POS-STAT-001, POS-STAT-002, POS-STAT-003, POS-STAT-004 (data) |
 | `ReceiptFormatterTest` | POS-HIST-003, POS-HIST-004, POS-STAT-004 |
@@ -17,7 +17,7 @@ Run `gradle test` with the Java 21 toolchain. The automated suite uses temporary
 Use a desktop session with a local printer or a test printer queue:
 
 - **POS-CAT-001, POS-CAT-004, POS-CAT-006:** Check file picker, disabled checkout before a usable catalog, failed replacement preserving a previous catalog, and visible source/status/count/diagnostics.
-- **POS-SALE-001, POS-SALE-003, POS-SALE-004, POS-SALE-005:** Scan with a keyboard-style device and no mouse; confirm focus returns after actions, manual quantity editing remains possible, displayed lines/totals agree with service data, and restart recovers a sale without the original CSV.
+- **POS-SALE-001, POS-SALE-003, POS-SALE-004, POS-SALE-005:** Scan with a keyboard-style device and no mouse; confirm focus returns after actions, manual quantity editing remains possible, displayed lines/totals agree with service data, and restart recovers a sale without the original workbook.
 - **POS-STASH-002, POS-STASH-003:** Check the list displays identifying details and a rejected resume explains how to clear a nonempty active sale.
 - **POS-HIST-001, POS-HIST-003, POS-HIST-005, POS-HIST-006:** Check review before completion, history detail screen, warning/decline/confirm deletion flow, local printing and reprinting, and printer cancellation/failure feedback without a duplicate sale.
 - **POS-STAT-001, POS-STAT-002, POS-STAT-003, POS-STAT-005:** Check displayed figures and rankings, date range feedback, and printing/cancellation/failure feedback for the cumulative summary.
@@ -30,7 +30,7 @@ The focused JavaFX test class covers structure and selected action paths. The 82
 Use a desktop session, at least two stashes and two completed sales, and a local or test printer queue. Check each action with the window at both its usual size and its supported 820 × 560 minimum.
 
 - **POS-UI-001, POS-UI-002, POS-UI-016:** Visit all five tabs. Check their headings, field labels, filter/content/action order, readable status and error text, and consistent action emphasis. Narrow the window to its minimum; every toolbar control must remain visible and usable without overlap or horizontal clipping.
-- **POS-UI-003, POS-UI-004:** Load the sample product CSV and check the compact filename and usable count, then inspect the full path on demand. Scan a known barcode, repeat it, and scan an unknown barcode using only the scanner or keyboard. Check that success and failure feedback remains visible after scan focus returns. Try invalid manual quantity input and verify readable feedback. Confirm that Complete sale is visually primary and Cancel sale is a separate action.
+- **POS-UI-003, POS-UI-004:** Load the sample product workbook and check the compact filename and usable count, then inspect the full path on demand. Scan a known barcode, repeat it, and scan an unknown barcode using only the scanner or keyboard. Check that success and failure feedback remains visible after scan focus returns. Try invalid manual quantity input and verify readable feedback. Confirm that Complete sale is visually primary and Cancel sale is a separate action.
 - **POS-UI-005, POS-UI-006, POS-UI-007:** In Stashed sales, highlight one row and check its preview. Check a different row's box and verify Resume selected still resumes the highlighted row. Hide the highlighted row with search; verify preview and actionable selection clear and Resume selected reports that a row is needed. Check multiple rows, hide one, and verify the checked count includes it. Confirm Delete selected names the checked scope and Delete all names the complete scope; decline each confirmation and verify no stash changes. Then test a confirmed deletion.
 - **POS-UI-008, POS-UI-009, POS-UI-010:** In History, highlight a row and check its preview heading. Check a different receipt's box and verify Print receipt still prints the highlighted preview. Hide the highlighted row using search or dates; verify preview and actionable selection clear and Print receipt starts no job. Check multiple rows, hide one, and verify the checked count includes it. Confirm Delete selected and Delete all are separate and their warnings describe the correct scope and effect on statistics; decline before testing a confirmed deletion.
 - **POS-UI-011, POS-UI-012, POS-UI-013:** Check transaction count, pre-GST revenue, GST, and total above the item table for a period with sales. Select a valid period with no sales and check zero totals, explanatory empty state, and available Print and Export actions. Check Today, All transactions, and open-ended bounds, ensuring the period description follows them. Reverse the bounded dates and check an inline error and that neither Print nor Export opens a dialog; correct a date and check recovery.

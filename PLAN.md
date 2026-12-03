@@ -2,36 +2,28 @@
 
 ## App purpose
 
-Build an offline desktop point of sale application for a warehouse sale. A cashier selects a product CSV in the format of `PRice List Template.csv`, then uses a barcode scanner to build each customer's transaction. The application shows item quantities and prices, calculates the amount payable including 9% Goods and Services Tax (GST), and lets the cashier complete the sale and print a receipt. It stores transactions locally so the cashier can recover interrupted work, manage stashed sales, review past transactions, and inspect sales statistics. The application must work without internet access, and all data must be stored locally.
+Build an offline desktop point of sale application for a warehouse sale. A cashier selects a product Excel workbook in the format of `Location_Stock_Level_Report_20261202Location_Stock_Level_Report.xlsx`, then uses a barcode scanner to build each customer's transaction. The application shows item quantities and prices, calculates the amount payable including 9% Goods and Services Tax (GST), and lets the cashier complete the sale and print a receipt. It stores transactions locally so the cashier can recover interrupted work, manage stashed sales, review past transactions, and inspect sales statistics. The application must work without internet access, and all data must be stored locally.
 
 ## User requirements
 
 ### 1. Product setup and startup
 
 - The cashier can select the source file containing products for the current sale. The application uses that file to match scanned barcode values to products.
-- After a usable product CSV is selected, the checkout screen automatically focuses the barcode input so the cashier can start scanning immediately.
+- After a usable product workbook is selected, the checkout screen automatically focuses the barcode input so the cashier can start scanning immediately.
 - Scanning and transaction processing are unavailable until a source file path has been selected.
-- The source file is a comma-separated CSV with a header row and the columns described below. The application identifies product fields by header name and skips the header row.
+- The source file is an Excel `.xlsx` workbook in the format described below. The application identifies product fields by header name and skips the header row.
 
 #### Product input file format
 
-The input format is illustrated by [`PRice List Template.csv`](PRice%20List%20Template.csv). Its header is:
-
-```csv
-Name,Price,Barcode,SKU,Category,Stock,Taxable
-```
+The input format is illustrated by [`Location_Stock_Level_Report_20261202Location_Stock_Level_Report.xlsx`](Location_Stock_Level_Report_20261202Location_Stock_Level_Report.xlsx). The `Summary Data` worksheet has these checkout fields in its header row:
 
 | Column | Meaning |
 | --- | --- |
-| `Name` | Item name shown at checkout and on the receipt. |
+| `Product Short Name` | Item name shown at checkout and on the receipt. |
 | `Price` | Unit selling price before GST, expressed as a decimal amount. |
-| `Barcode` | Scan value used to find the item. Read as text so leading zeros and letter suffixes are preserved. |
-| `SKU` | Product's stock-keeping code. |
-| `Category` | Product category. |
-| `Stock` | Stock quantity listed in the source file. |
-| `Taxable` | Tax status listed in the source file (the template uses `yes`). |
+| `Product Barcode` | Scan value used to find the item. Preserve text barcode values, including leading zeros and letter suffixes. |
 
-Each subsequent CSV record represents one product. Read standard quoted CSV fields correctly, including names containing commas. `Name`, `Price`, and `Barcode` are required for checkout; report rows where these values are missing or invalid. The remaining columns are part of the input format but are not needed for barcode matching or the standard receipt. The current sale calculation applies 9% GST to the transaction subtotal, as specified below.
+Each subsequent `Summary Data` row represents one product. `Product Short Name`, `Price`, and `Product Barcode` are required for checkout; report rows where these values are missing or invalid. Other workbook columns and the `Basic Information` worksheet do not affect barcode matching, price, or the standard receipt. The current sale calculation applies 9% GST to the transaction subtotal, as specified below. Product CSV import is no longer supported; CSV sales report export remains available.
 
 ### 2. Current transaction
 
@@ -81,13 +73,13 @@ Each subsequent CSV record represents one product. Read standard quoted CSV fiel
 ### 1. Start a sale and load products
 
 - Provide a file picker for the cashier to select a local product source file for the current sale.
-- Read a CSV with the header and columns specified in the product input file format above. Match `Name`, `Price`, and `Barcode` by header name and skip the header row.
-- Show whether the source file loaded successfully and report missing or unusable barcode, name, or price data so the cashier can correct the CSV.
+- Read the `Summary Data` worksheet of an `.xlsx` workbook in the product input format above. Match `Product Short Name`, `Price`, and `Product Barcode` by header name and skip the header row.
+- Show whether the source file loaded successfully and report missing or unusable barcode, name, or price data so the cashier can correct the workbook.
 - Disable barcode scanning and checkout until a product file has been selected and its required fields can be read. Scanned barcodes must be matched against the loaded products.
 
 ### 2. Build and edit the active transaction
 
-- Focus the barcode input automatically after a usable CSV loads and keep it ready on the checkout screen for a keyboard-style scanner. A successful scan adds the matching product with quantity one; another scan of the same barcode increments its quantity by one.
+- Focus the barcode input automatically after a usable workbook loads and keep it ready on the checkout screen for a keyboard-style scanner. A successful scan adds the matching product with quantity one; another scan of the same barcode increments its quantity by one.
 - Show a clear message when a scanned barcode has no matching product, without adding an item or changing the totals.
 - List every product in the active transaction with its name, barcode, unit price, quantity, and line total. Update the list immediately after scans and edits.
 - Give each line `+` and `−` quantity buttons, a quantity text field, and an `×` removal button. Accept positive whole numbers in the text field, prevent `−` from going below one, and use `×` to remove the whole line. Do not require row selection for these actions.
