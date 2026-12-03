@@ -72,6 +72,32 @@
 .button:pressed { -fx-background-color: #e0eaf8; }
 .button:focused { -fx-border-color: #2563eb; -fx-effect: dropshadow(gaussian, rgba(37, 99, 235, 0.2), 6, 0.1, 0, 0); }
 .button:disabled { -fx-opacity: 0.55; -fx-cursor: default; }
+.barcode-mode-toggle {
+    -fx-min-width: 126px;
+    -fx-pref-width: 126px;
+    -fx-max-width: 126px;
+    -fx-min-height: 38px;
+    -fx-pref-height: 38px;
+    -fx-max-height: 38px;
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 7;
+    -fx-border-color: #cbd5e1;
+    -fx-border-radius: 7;
+    -fx-border-width: 1;
+    -fx-text-fill: #27384f;
+    -fx-font-weight: bold;
+    -fx-padding: 7 10;
+    -fx-cursor: hand;
+}
+.barcode-mode-toggle:hover { -fx-background-color: #eef4fd; -fx-border-color: #9db7dd; }
+.barcode-mode-toggle:selected {
+    -fx-background-color: #eaf1ff;
+    -fx-border-color: #2563eb;
+    -fx-text-fill: #174aa8;
+}
+.barcode-mode-toggle:selected:hover { -fx-background-color: #deebff; }
+.barcode-mode-toggle:focused { -fx-border-color: #2563eb; -fx-effect: dropshadow(gaussian, rgba(37, 99, 235, 0.2), 6, 0.1, 0, 0); }
+.barcode-mode-toggle:pressed { -fx-background-color: #d7e5ff; }
 .button.primary-button {
     -fx-background-color: #2563eb;
     -fx-border-color: #2563eb;

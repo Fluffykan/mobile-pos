@@ -26,7 +26,7 @@ import java.util.*;
 public final class PosApplication extends Application {
     private PosRepository repository; private SalesStatistics statistics; private SaleService service;
     private Map<String,Product> catalog=Map.of(); private Path source; private TableView<SaleLine> table;
-    private Label catalogStatus, message, subtotal, gst, total; private TextField scan; private Button completionButton; private Stage stage; private Tab checkoutTab; private TabPane tabPane;
+    private Label catalogStatus, message, subtotal, gst, total, scanLabel; private TextField scan; private ToggleButton lastSixMode; private Button completionButton; private Stage stage; private Tab checkoutTab; private TabPane tabPane;
     @Override public void start(Stage primaryStage) {
         stage=primaryStage;
         try { Path dir=Path.of(System.getProperty("user.home"),".warehouse-sale-pos");Files.createDirectories(dir);repository=new PosRepository(dir.resolve("pos.db"));statistics=new SalesStatistics(repository);service=new SaleService(repository,catalog); }
@@ -37,7 +37,8 @@ public final class PosApplication extends Application {
         stage.setMinWidth(820);stage.setMinHeight(560);stage.setTitle("Warehouse Sale POS");stage.setScene(scene);stage.show();refresh();
     }
     private Tab checkoutTab(){
-        Tab tab=new Tab("Checkout");tab.setOnSelectionChanged(e->{if(tab.isSelected())focusScanner();});BorderPane root=new BorderPane();root.getStyleClass().add("page");VBox top=new VBox(8);top.getStyleClass().add("checkout-header");top.setPadding(new Insets(12));top.getChildren().add(sectionHeading("Checkout"));Button choose=new Button("Select product workbook…");choose.setOnAction(e->chooseCatalog());catalogStatus=new Label("No product workbook loaded. Select an Excel workbook to enable scanning.");catalogStatus.getStyleClass().add("muted-text");catalogStatus.setMaxWidth(460);catalogStatus.setTextOverrun(OverrunStyle.ELLIPSIS);FlowPane topRow=actionBar(choose,catalogStatus);top.getChildren().add(topRow);scan=new TextField();scan.getStyleClass().add("scan-field");scan.setPromptText("Scan barcode and press Enter");scan.setOnAction(e->{String code=scan.getText();boolean ok=!catalog.isEmpty()&&service.scan(code);message.setText(ok?"Added "+code:catalog.isEmpty()?"Load a usable product workbook before scanning.":"No matching product for barcode: "+code);scan.clear();refresh();focusScanner();});scan.setDisable(catalog.isEmpty());top.getChildren().addAll(new Label("Barcode"),scan);root.setTop(top);
+        Tab tab=new Tab("Checkout");tab.setOnSelectionChanged(e->{if(tab.isSelected())focusScanner();});BorderPane root=new BorderPane();root.getStyleClass().add("page");VBox top=new VBox(8);top.getStyleClass().add("checkout-header");top.setPadding(new Insets(12));top.getChildren().add(sectionHeading("Checkout"));Button choose=new Button("Select product workbook…");choose.setOnAction(e->chooseCatalog());catalogStatus=new Label("No product workbook loaded. Select an Excel workbook to enable scanning.");catalogStatus.getStyleClass().add("muted-text");catalogStatus.setMaxWidth(460);catalogStatus.setTextOverrun(OverrunStyle.ELLIPSIS);FlowPane topRow=actionBar(choose,catalogStatus);top.getChildren().add(topRow);
+        lastSixMode=new ToggleButton("Last 6 digits");lastSixMode.getStyleClass().add("barcode-mode-toggle");lastSixMode.setAccessibleText("Toggle six-digit barcode entry mode");lastSixMode.setOnAction(e->{scan.clear();updateScanCue();focusScanner();});scanLabel=new Label();scan=new TextField();scan.getStyleClass().add("scan-field");scan.setOnAction(e->submitScan());scan.setDisable(catalog.isEmpty());HBox inputMode=new HBox(10,scan,lastSixMode);inputMode.setAlignment(Pos.CENTER_LEFT);HBox.setHgrow(scan,Priority.ALWAYS);scan.setMaxWidth(Double.MAX_VALUE);updateScanCue();top.getChildren().addAll(scanLabel,inputMode);root.setTop(top);
         table=new TableView<>();
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         TableColumn<SaleLine,String> name=new TableColumn<>("Product");
@@ -591,7 +592,25 @@ public final class PosApplication extends Application {
     private void printText(String content){try{PrinterJob job=PrinterJob.createPrinterJob();if(job==null){alert("Printing unavailable","No local printer is available.");return;}if(!job.showPrintDialog(stage)){alert("Print cancelled","The sale data is unchanged.");return;}PageLayout layout=job.getJobSettings().getPageLayout();Font font=Font.font("Monospaced",9);List<String> lines=wrapAtWidth(content,font,Math.max(1,layout.getPrintableWidth()-16));double lineHeight=new Text("Ag").getLayoutBounds().getHeight()+2;int linesPerPage=Math.max(1,(int)((layout.getPrintableHeight()-lineHeight)/lineHeight));for(int start=0;start<lines.size();start+=linesPerPage){int end=Math.min(lines.size(),start+linesPerPage);Text node=new Text(String.join("\n",lines.subList(start,end)));node.setFont(font);node.setX(8);node.setY(font.getSize());if(!job.printPage(layout,new Group(node))){job.cancelJob();alert("Print failed","The printer rejected a page. The saved data is unchanged.");return;}}if(!job.endJob()){job.cancelJob();alert("Print failed","The printer could not finish the job. The saved data is unchanged.");return;}alert("Printing", "Sent to printer queue.");}catch(Exception e){alert("Print failed",e.getMessage());}}
     private static List<String> wrapAtWidth(String text,Font font,double maxWidth){List<String> wrapped=new ArrayList<>();for(String paragraph:text.split("\\R",-1)){if(paragraph.isEmpty()){wrapped.add("");continue;}String line="";for(int i=0;i<paragraph.length();i++){String next=line+paragraph.charAt(i);if(!line.isEmpty()&&measuredWidth(next,font)>maxWidth){wrapped.add(line);line="";}line+=paragraph.charAt(i);}wrapped.add(line);}return wrapped;}
     private static double measuredWidth(String value,Font font){Text text=new Text(value);text.setFont(font);return text.getLayoutBounds().getWidth();}
-    private void focusScanner(){if(scan!=null&&!scan.isDisabled())Platform.runLater(scan::requestFocus);}
+    private void updateScanCue(){if(scan==null)return;boolean suffixMode=lastSixMode!=null&&lastSixMode.isSelected();scanLabel.setText(suffixMode?"Last 6 barcode digits":"Barcode");scan.setPromptText(suffixMode?"Enter exactly 6 digits and press Enter":"Scan barcode and press Enter");lastSixMode.setAccessibleText(suffixMode?"Six-digit barcode entry mode selected; activate to use full barcode mode":"Full barcode entry mode selected; activate to use six-digit mode");}
+    private void submitScan(){String code=scan.getText();boolean retryAfterFailure=false;
+        try{
+            if(catalog.isEmpty()){message.setText("Load a usable product workbook before scanning.");}
+            else if(lastSixMode.isSelected()){
+                SaleService.LastSixScanResult result=service.scanLastSix(code);
+                message.setText(switch(result){case ADDED->"Added product matching last six digits: "+code;case INVALID->"Enter exactly six digits (0–9).";case NOT_FOUND->"No product found with barcode ending in "+code+".";case AMBIGUOUS->"More than one product has a barcode ending in "+code+". Enter the full barcode instead.";});
+            }else{boolean ok=service.scan(code);message.setText(ok?"Added "+code:"No matching product for barcode: "+code);}
+        }catch(RuntimeException ex){
+            message.setText("Could not save this item to the active sale. Check the sale before retrying."+(ex.getMessage()==null||ex.getMessage().isBlank()?"":" "+ex.getMessage()));
+            retryAfterFailure=true;
+        }finally{
+            if(retryAfterFailure)scan.setText(code);else scan.clear();
+            focusScanner(retryAfterFailure);
+            refresh();
+        }
+    }
+    private void focusScanner(){focusScanner(false);}
+    private void focusScanner(boolean selectAll){if(scan!=null&&!scan.isDisabled())Platform.runLater(()->{scan.requestFocus();if(selectAll)scan.selectAll();});}
     private void refresh(){if(table!=null)table.getItems().setAll(service.lines());if(subtotal!=null){SaleTotals t=service.totals();subtotal.setText("Subtotal: "+money(t.subtotal()));gst.setText("GST (9%): "+money(t.gst()));total.setText("PAYABLE: "+money(t.total()));}if(scan!=null)scan.setDisable(catalog.isEmpty());if(completionButton!=null)completionButton.setDisable(catalog.isEmpty()||service.lines().isEmpty());}
     private Alert messageDialog(Alert.AlertType type,String title,String text,ButtonType... buttons){
         Alert dialog=new Alert(type);dialog.setTitle(title);dialog.setHeaderText(null);

@@ -11,6 +11,8 @@ Run `gradle test` with the Java 21 toolchain. The automated suite uses temporary
 | `SalesStatisticsTest` | POS-SALE-006, POS-HIST-006 (statistical effect), POS-STAT-001, POS-STAT-002, POS-STAT-003, POS-STAT-004 (data) |
 | `ReceiptFormatterTest` | POS-HIST-003, POS-HIST-004, POS-STAT-004 |
 | `PosUiRefreshTest` | POS-UI-001–002 (screen structure), POS-UI-005–010 (selection, no-selection feedback, and declined stash deletion), POS-UI-011–013 (summary display and invalid-range actions), POS-UI-014–015 (settings structure and disabled removal) |
+| `SixDigitEntryTest` | SDE-02–08 (exact full lookup, unique terminal-six lookup, boundary and rejected entries, active/completed persistence, report barcode, ambiguous sample suffix, no catalog, and write-failure retry) |
+| `PosUiRefreshTest` backup-entry cases | SDE-01–10 except native failed-workbook replacement (mode defaults and cues, input clearing, loaded-catalog entry/feedback/refocus, no-catalog gating, save-failure retry, and rendered toggle position, size, selected color, and minimum-width fit) |
 
 ## Manual checks required
 
@@ -37,6 +39,12 @@ Use a desktop session, at least two stashes and two completed sales, and a local
 - **POS-UI-014, POS-UI-015:** In Settings, check the add field and Add above the list. Try blank and duplicate names, then add a unique method. With no selection, check the Remove explanation. Select a method, decline its named removal confirmation, then confirm and check the list. Reduce the list to one method and verify Remove is disabled with an explanation; check historical receipts still show saved method names.
 
 The suite does not inject a process crash during a database commit; it tests rollback after a failed active-state rewrite and persisted state after a new repository instance. Printer hardware outcomes and installer behavior require the manual checks above.
+
+## Six-digit backup entry manual check
+
+The loaded-catalog UI test uses a controlled catalog fixture because the native workbook picker has no deterministic file-selection hook. In a desktop session, load the sample workbook, then choose a second workbook that fails validation or cannot be read. Confirm the earlier usable catalog still resolves both complete barcodes and unique last-six entries, while `000098` remains ambiguous. Also verify the file picker updates its filename/count/status only after a successful replacement.
+
+For **SDE-10**, view Checkout at its usual size and at the 820 × 560 minimum. Toggle Last 6 digits repeatedly and confirm it stays immediately beside the input, never changes displayed size or shifts the row, and remains readable, clearly selected, and usable without clipping. Compare its typography, spacing, corners, and colors with other application controls.
 
 ## History receipt preview and Excel report
 

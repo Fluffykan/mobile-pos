@@ -7,8 +7,10 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -204,7 +206,8 @@ class SalesReportXlsxTest {
     @Test // EXCEL-BARCODE-001, EXCEL-BARCODE-007 (file writer and recovery)
     void failedDestinationCanBeRetriedWithoutChangingSavedSales() throws Exception {
         Path db = directory.resolve("saved.db");
-        PosRepository repository = new PosRepository(db);
+        PosRepository repository = new PosRepository(db, Clock.fixed(
+                GENERATED.minusMinutes(1).toInstant(ZoneOffset.UTC), ZoneOffset.UTC));
         CompletedSale sale = repository.complete(List.of(new SaleLine("0032882058", "Saved",
                 new BigDecimal("1.00"), 1)), "Cash");
         SalesSummary period = summary(null, null);

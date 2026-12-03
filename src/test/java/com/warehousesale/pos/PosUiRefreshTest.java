@@ -3,17 +3,24 @@ package com.warehousesale.pos;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.math.BigDecimal;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import javafx.application.Platform;
+import javafx.geometry.Bounds;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
@@ -29,7 +36,10 @@ import javafx.scene.control.TabPane;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
+import javafx.event.ActionEvent;
 import javafx.scene.image.ImageView;
+import javafx.scene.layout.HBox;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.jupiter.api.BeforeAll;
@@ -166,20 +176,264 @@ class PosUiRefreshTest {
         private final String priorHome;
         private final Stage stage;
         private final TabPane tabs;
+        private final PosApplication app;
 
         Screen(Path home) throws Exception {
             priorHome = System.getProperty("user.home");
             System.setProperty("user.home", home.toString());
             stage = fx(Stage::new);
-            PosApplication app = new PosApplication();
+            app = new PosApplication();
             fx(() -> { app.start(stage); return null; });
             tabs = (TabPane) stage.getScene().getRoot();
+        }
+
+        void useCatalogFixture(Map<String, Product> products, Path database) throws Exception {
+            fx(() -> {
+                try {
+                    Field catalog = PosApplication.class.getDeclaredField("catalog");
+                    catalog.setAccessible(true);
+                    catalog.set(app, products);
+                    Field service = PosApplication.class.getDeclaredField("service");
+                    service.setAccessible(true);
+                    service.set(app, new SaleService(new PosRepository(database), products));
+                    Method refresh = PosApplication.class.getDeclaredMethod("refresh");
+                    refresh.setAccessible(true);
+                    refresh.invoke(app);
+                } catch (ReflectiveOperationException failure) {
+                    throw new AssertionError("Could not prepare loaded-catalog screen fixture", failure);
+                }
+                return null;
+            });
         }
 
         @Override public void close() throws Exception {
             fx(() -> { stage.close(); return null; });
             System.setProperty("user.home", priorHome);
         }
+    }
+
+    @Test // SDE-01, SDE-02, SDE-03, SDE-04, SDE-05, SDE-06, SDE-07, SDE-09
+    void loadedCheckoutProcessesBothModesWithVisibleFeedbackAndReadyInput() throws Exception {
+        Path home = directory.resolve("loaded-backup-home");
+        Path database = home.resolve(".warehouse-sale-pos/pos.db");
+        java.nio.file.Files.createDirectories(database.getParent());
+        Map<String, Product> products = Map.of(
+                "030985021004", new Product("Cream", new BigDecimal("2.25"), "030985021004"),
+                "9335153000098", new Product("First collision", new BigDecimal("3.00"), "9335153000098"),
+                "9338598000098", new Product("Second collision", new BigDecimal("4.00"), "9338598000098"));
+        PosRepository repository = new PosRepository(database);
+
+        try (Screen screen = new Screen(home)) {
+            screen.useCatalogFixture(products, database);
+            Node checkout = fx(() -> select(screen.tabs, "Checkout").getContent());
+            TextField entry = fx(() -> field(checkout, "Scan barcode and press Enter"));
+            ToggleButton mode = fx(() -> only(checkout, ToggleButton.class));
+            assertFalse(fx(entry::isDisabled));
+
+            fx(() -> { entry.setText("021004"); entry.fireEvent(new ActionEvent()); return null; });
+            assertTrue(repository.loadActive().isEmpty(), "Default mode must reject a mere suffix");
+            assertTrue(fx(() -> labels(checkout).contains("No matching product")));
+            assertEquals("", fx(entry::getText));
+            assertTrue(fx(entry::isFocused));
+
+            fx(() -> { entry.setText("partly typed"); mode.fire(); return null; });
+            assertEquals("", fx(entry::getText));
+            assertEquals("Last 6 digits", fx(mode::getText));
+            assertTrue(fx(entry::isFocused));
+
+            fx(() -> { entry.setText("021004"); entry.fireEvent(new ActionEvent()); return null; });
+            assertEquals(1, repository.loadActive().size());
+            assertEquals("030985021004", repository.loadActive().getFirst().barcode());
+            assertTrue(fx(() -> labels(checkout).contains("Added product matching last six digits")));
+            assertEquals("", fx(entry::getText));
+            assertTrue(fx(entry::isFocused));
+
+            List<SaleLine> beforeFailure = repository.loadActive();
+            try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + database.toAbsolutePath());
+                 Statement statement = connection.createStatement()) {
+                statement.execute("CREATE TRIGGER fail_ui_backup_insert BEFORE INSERT ON active_items "
+                        + "BEGIN SELECT RAISE(ABORT, 'injected save failure'); END");
+            }
+            fx(() -> { entry.setText("021004"); entry.fireEvent(new ActionEvent()); return null; });
+            assertEquals(beforeFailure, repository.loadActive());
+            assertTrue(fx(() -> labels(checkout).contains("Could not save this item")));
+            assertEquals("021004", fx(entry::getText), "A failed save leaves the entry available for retry");
+            assertTrue(fx(entry::isFocused));
+            try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + database.toAbsolutePath());
+                 Statement statement = connection.createStatement()) {
+                statement.execute("DROP TRIGGER fail_ui_backup_insert");
+            }
+            fx(() -> { entry.fireEvent(new ActionEvent()); return null; });
+            assertEquals(2, repository.loadActive().getFirst().quantity());
+            assertEquals("", fx(entry::getText));
+            assertTrue(fx(entry::isFocused));
+
+            for (String rejected : List.of("12345A", "999999", "000098")) {
+                List<SaleLine> before = repository.loadActive();
+                fx(() -> { entry.setText(rejected); entry.fireEvent(new ActionEvent()); return null; });
+                assertEquals(before, repository.loadActive(), rejected);
+                assertEquals("", fx(entry::getText));
+                assertTrue(fx(entry::isFocused));
+            }
+            assertTrue(fx(() -> labels(checkout).contains("More than one product")));
+            fx(() -> { entry.setText("999999"); entry.fireEvent(new ActionEvent()); return null; });
+            assertTrue(fx(() -> labels(checkout).contains("No product found")));
+            fx(() -> { entry.setText("12345A"); entry.fireEvent(new ActionEvent()); return null; });
+            assertTrue(fx(() -> labels(checkout).contains("Enter exactly six digits")));
+
+            fx(() -> { mode.fire(); entry.setText("030985021004"); entry.fireEvent(new ActionEvent()); return null; });
+            assertEquals("Last 6 digits", fx(mode::getText));
+            assertEquals(3, repository.loadActive().getFirst().quantity());
+            assertTrue(fx(entry::isFocused));
+        }
+    }
+
+    @Test // SDE-01, SDE-03, SDE-08, SDE-09
+    void checkoutModeToggleShowsExpectedEntryCueAndPreservesRestoredSale() throws Exception {
+        Path home = directory.resolve("backup-mode-home");
+        Path database = home.resolve(".warehouse-sale-pos/pos.db");
+        java.nio.file.Files.createDirectories(database.getParent());
+        PosRepository repository = new PosRepository(database);
+        repository.saveActive(List.of(line("030985021004", "Cream")));
+        List<SaleLine> original = repository.loadActive();
+
+        try (Screen screen = new Screen(home)) {
+            Node checkout = fx(() -> select(screen.tabs, "Checkout").getContent());
+            fx(() -> {
+                ToggleButton mode = only(checkout, ToggleButton.class);
+                TextField entry = field(checkout, "Scan barcode and press Enter");
+                assertFalse(mode.isSelected(), "Full barcode must be the startup mode");
+                assertEquals("Last 6 digits", mode.getText());
+                assertTrue(entry.isDisabled(), "No catalog leaves full-barcode entry unavailable");
+                assertTrue(nodes(checkout, Label.class).stream()
+                        .anyMatch(label -> "Barcode".equals(label.getText())));
+                entry.setText("partly typed barcode");
+                mode.fire();
+                assertTrue(mode.isSelected());
+                assertEquals("Last 6 digits", mode.getText());
+                assertEquals("", entry.getText());
+                assertEquals("Enter exactly 6 digits and press Enter", entry.getPromptText());
+                assertTrue(entry.isDisabled(), "No catalog leaves backup entry unavailable");
+                assertTrue(nodes(checkout, Label.class).stream()
+                        .anyMatch(label -> "Last 6 barcode digits".equals(label.getText())));
+                entry.setText("123");
+                mode.fire();
+                assertFalse(mode.isSelected());
+                assertEquals("Last 6 digits", mode.getText());
+                assertEquals("", entry.getText());
+                assertEquals("Scan barcode and press Enter", entry.getPromptText());
+                assertTrue(nodes(checkout, Label.class).stream()
+                        .anyMatch(label -> "Barcode".equals(label.getText())));
+                return null;
+            });
+            assertEquals(original, repository.loadActive());
+        }
+
+        try (Screen restarted = new Screen(home)) {
+            Node checkout = fx(() -> select(restarted.tabs, "Checkout").getContent());
+            fx(() -> {
+                ToggleButton mode = only(checkout, ToggleButton.class);
+                assertFalse(mode.isSelected(), "Restart must restore the default mode");
+                assertEquals("Last 6 digits", mode.getText());
+                assertEquals("Scan barcode and press Enter",
+                        field(checkout, "Scan barcode and press Enter").getPromptText());
+                return null;
+            });
+            assertEquals(original, repository.loadActive());
+        }
+    }
+
+    @Test // SDE-01, SDE-09, SDE-10
+    void checkoutBarcodeModeToggleStaysBesideInputAtBothSupportedWidths() throws Exception {
+        Path home = directory.resolve("barcode-layout-home");
+        Path database = home.resolve(".warehouse-sale-pos/pos.db");
+        java.nio.file.Files.createDirectories(database.getParent());
+        Map<String, Product> products = Map.of("030985021004",
+                new Product("Cream", new BigDecimal("2.25"), "030985021004"));
+
+        try (Screen screen = new Screen(home)) {
+            screen.useCatalogFixture(products, database);
+            Node checkout = fx(() -> select(screen.tabs, "Checkout").getContent());
+            fx(() -> {
+                TextField entry = field(checkout, "Scan barcode and press Enter");
+                ToggleButton mode = only(checkout, ToggleButton.class);
+                assertInstanceOf(HBox.class, entry.getParent(), "Barcode input needs one horizontal input row");
+                HBox row = (HBox) entry.getParent();
+                assertSame(row, mode.getParent(), "Toggle must share the barcode input row");
+                assertEquals(List.of(entry, mode), row.getChildren(),
+                        "Toggle must immediately follow the field without an intervening control");
+                assertTrue(row.getSpacing() >= 8 && row.getSpacing() <= 12,
+                        "Input row should use the checkout control spacing");
+                assertTrue(mode.getStyleClass().contains("barcode-mode-toggle"),
+                        "Toggle needs the checkout control styling");
+                screen.tabs.applyCss();
+                assertEquals(button(checkout, "Select product workbook…").getFont().getFamily(),
+                        mode.getFont().getFamily(), "Toggle should use the application's control typeface");
+                assertEquals(button(checkout, "Select product workbook…")
+                                .getBackground().getFills().getFirst().getRadii(),
+                        mode.getBackground().getFills().getFirst().getRadii(),
+                        "Toggle corners should match other application buttons");
+
+                for (double windowWidth : new double[] {1050, 820}) {
+                    screen.stage.setWidth(windowWidth);
+                    screen.tabs.applyCss();
+                    screen.tabs.layout();
+                    assertFalse(mode.isSelected());
+                    Bounds fullRow = row.localToScene(row.getBoundsInLocal());
+                    Bounds fullField = entry.localToScene(entry.getBoundsInLocal());
+                    Bounds fullToggle = mode.localToScene(mode.getBoundsInLocal());
+                    Object fullColor = mode.getBackground().getFills().getFirst().getFill();
+                    assertScanRowVisible(screen.stage, entry, mode, fullField, fullToggle);
+
+                    entry.setText("unfinished scan");
+                    mode.fire();
+                    screen.tabs.applyCss();
+                    screen.tabs.layout();
+                    assertTrue(mode.isSelected());
+                    assertEquals("", entry.getText(), "Mode change clears the shared input");
+                    assertEquals("Enter exactly 6 digits and press Enter", entry.getPromptText());
+                    Bounds suffixRow = row.localToScene(row.getBoundsInLocal());
+                    Bounds suffixField = entry.localToScene(entry.getBoundsInLocal());
+                    Bounds suffixToggle = mode.localToScene(mode.getBoundsInLocal());
+                    assertScanRowVisible(screen.stage, entry, mode, suffixField, suffixToggle);
+                    assertEquals(fullToggle.getWidth(), suffixToggle.getWidth(), 0.5,
+                            "Toggle width must not change with mode");
+                    assertEquals(fullToggle.getHeight(), suffixToggle.getHeight(), 0.5,
+                            "Toggle height must not change with mode");
+                    assertEquals(fullRow.getMinX(), suffixRow.getMinX(), 0.5);
+                    assertEquals(fullRow.getMinY(), suffixRow.getMinY(), 0.5,
+                            "Input row must not jump when mode changes");
+                    assertEquals(fullField.getMinX(), suffixField.getMinX(), 0.5);
+                    assertEquals(fullField.getWidth(), suffixField.getWidth(), 0.5,
+                            "Changing modes must not resize the adjacent input");
+                    assertNotEquals(fullColor, mode.getBackground().getFills().getFirst().getFill(),
+                            "Selected mode needs a visible color cue");
+
+                    mode.fire();
+                    screen.tabs.applyCss();
+                    screen.tabs.layout();
+                    assertFalse(mode.isSelected());
+                    assertEquals("Scan barcode and press Enter", entry.getPromptText());
+                }
+                return null;
+            });
+        }
+    }
+
+    private static void assertScanRowVisible(Stage stage, TextField entry, ToggleButton mode,
+                                             Bounds fieldBounds, Bounds toggleBounds) {
+        assertTrue(entry.isVisible() && mode.isVisible());
+        assertFalse(entry.isDisabled(), "Loaded catalog must leave the field usable");
+        assertFalse(mode.isDisabled(), "Mode toggle must remain usable");
+        assertTrue(fieldBounds.getWidth() >= 300, "Minimum-width window needs a usable scan field");
+        assertTrue(toggleBounds.getWidth() > 0 && toggleBounds.getHeight() > 0);
+        assertTrue(toggleBounds.getMinX() >= fieldBounds.getMaxX(),
+                "Toggle must render to the right of the input");
+        assertEquals(fieldBounds.getMinY() + fieldBounds.getHeight() / 2,
+                toggleBounds.getMinY() + toggleBounds.getHeight() / 2, 1,
+                "Both controls must share the same visual row");
+        assertTrue(fieldBounds.getMinX() >= 0 && toggleBounds.getMaxX() <= stage.getScene().getWidth() + 1,
+                "Input and toggle must fit inside the window");
     }
 
     @Test // POS-UI-005, POS-UI-006
