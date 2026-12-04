@@ -5,6 +5,7 @@ import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.*;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.zip.ZipEntry;
@@ -49,7 +50,7 @@ public final class XlsxCatalogLoader {
                 String reason=null; BigDecimal price=null;
                 if (barcode.isBlank()) reason="missing barcode";
                 else if(name.isBlank()) reason="missing name";
-                else try { price=new BigDecimal(rawPrice.strip()); if(price.signum()<0 || price.scale()>2) reason="price must be nonnegative with at most 2 decimal places"; }
+                else try { price=new BigDecimal(rawPrice.strip()).setScale(2, RoundingMode.HALF_UP); if(price.signum()<0 || price.scale()>2) reason="price must be nonnegative with at most 2 decimal places"; }
                     catch(Exception ex){reason="missing or invalid price";}
                 if(reason==null && products.containsKey(barcode)) reason="duplicate barcode";
                 int rowNumber = Integer.parseInt(rows.get(r).getAttribute("r"));
